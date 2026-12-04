@@ -314,8 +314,8 @@ function datesCard() {
     <div class="cal">${WEEKDAYS.map(d => `<div class="dh">${d}</div>`).join("")}${cells}</div></div>`;
 }
 
-// The chosen day's hours. A day not open yet says when booking opens. The last tapped hour
-// shows its free courts underneath, each linking to its booking page.
+// The chosen day's hours. A day not open yet says when booking opens. Watched hours list
+// their free courts underneath, each linking to its booking page.
 function dayCard() {
   if (!S.date) return `<div class="card"><h2>Pick a day</h2><p class="sub" style="margin:0">Click a day, then the hours you want to play.</p></div>`;
   const { availability: avail, window_end: windowEnd } = S.state;
@@ -326,22 +326,23 @@ function dayCard() {
     if (h.state === "weekly") return `<button class="hour cov ${focus(h)}" data-peek="${h.hour}" title="Already in your Weekly hours"><b>${hh(h.hour)}</b><span>✓ Weekly</span></button>`;
     const label = h.state === "watching" ? "✓ Watching" : h.state === "free" ? `${h.free} free`
       : { booked: "Booked", "not open": "Not open", "no session": "No session" }[h.state];
-    return `<button class="hour ${h.state === "watching" ? "on" : h.state === "free" ? "free" : ""} ${focus(h)}" data-hour="${h.hour}" ${S.busy ? "disabled" : ""}
+    return `<button class="hour ${h.state === "watching" ? "on" : h.state === "free" ? "free" : ""}" data-hour="${h.hour}" ${S.busy ? "disabled" : ""}
       aria-pressed="${h.state === "watching"}"><b>${hh(h.hour)}</b><span>${label}</span></button>`;
   };
   const hours = dayHours(avail, S.draft, S.date, windowEnd);
   return `<div class="card"><h2>${dayLabel(S.date)}</h2>
     <p class="sub">${hours.length ? "Click the hours you want to play." : "No court hours left that day."}${notOpen ? ` Booking opens at midnight on ${dayLabel(opensOn(S.date, londonNow(), windowEnd))}.` : ""}</p>
-    <div class="hours">${hours.map(hour).join("")}</div>${hourDetail(hours.find(h => h.hour === S.hourFocus))}</div>`;
+    <div class="hours">${hours.map(hour).join("")}</div>${hourDetail(hours)}</div>`;
 }
 
-function hourDetail(h) {
-  if (!h) return "";
-  const why = { watching: "You are watching this hour.", weekly: "In your Weekly hours." }[h.state];
-  const courts = h.courts.length
-    ? `<div class="links">${h.courts.map(c => `<a class="book" href="${courtPage(c)}" target="_blank" rel="noopener">Court ${c} ↗</a>`).join("")}</div>`
-    : `<span class="chip">${{ booked: "All booked", "not open": "Not open yet", "no session": "No session" }[h.status]}</span>`;
-  return `<div class="detail"><h3>${hh(h.hour)}</h3>${why ? `<p>${why}</p>` : ""}${courts}</div>`;
+// One row per hour watched that day, plus a tapped weekly hour, each with its free courts.
+function hourDetail(hours) {
+  const shown = hours.filter(h => h.state === "watching" || (h.state === "weekly" && h.hour === S.hourFocus));
+  if (!shown.length) return "";
+  const row = h => `<div><span><b>${hh(h.hour)}</b>${h.state === "weekly" ? ` <span class="muted">Weekly</span>` : ""}</span>${h.courts.length
+    ? `<span class="links">${h.courts.map(c => `<a class="book" href="${courtPage(c)}" target="_blank" rel="noopener">Court ${c} ↗</a>`).join("")}</span>`
+    : `<span class="chip">${{ booked: "All booked", "not open": "Not open yet", "no session": "No session" }[h.status]}</span>`}</div>`;
+  return `<div class="detail rows">${shown.map(row).join("")}</div>`;
 }
 
 function watchesCard() {
