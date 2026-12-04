@@ -5,7 +5,7 @@
 // worked out in watches.js; invite links in invites.js.
 
 import {
-  WEEKDAYS, byDateHour, calendar, changes, dayHours, dayLabel, gridHours, hh, keyOf, londonNow, opensOn, upcoming,
+  WEEKDAYS, byDateHour, calendar, changes, courtPage, dayHours, dayLabel, gridHours, hh, keyOf, londonNow, opensOn, upcoming,
   watchLines, weekCell,
 } from "./watches.js";
 import { inviteLink, inviteToken, memberLine, withoutInvite } from "./invites.js";
@@ -19,6 +19,7 @@ const S = {
   saved: new Set(), draft: new Set(),
   focus: null, // the grid cell whose detail shows: {weekday, hour}
   tab: "weekly", date: null, // the Single dates tab's chosen day
+  hourFocus: null, // the chosen day's last tapped hour, whose courts show under the tiles
   invite: inviteToken(location.href), // the raw token from an invite link, kept until login
   team: null, // the owner's Members tab: {members, invites} from GET /members
   newInvite: null, // the invite just made, {id, link}; its token can't be fetched again
@@ -96,7 +97,7 @@ function showMember(state, extra = {}) {
 function toggleDated(date, hour) {
   const k = keyOf({ date, hour });
   S.draft.has(k) ? S.draft.delete(k) : S.draft.add(k);
-  Object.assign(S, { note: "", error: "" });
+  Object.assign(S, { hourFocus: hour, note: "", error: "" });
 }
 
 function toggle(weekday, hour, on) {
@@ -115,7 +116,7 @@ async function saveWatches() {
     if (res.status === 401) return logOut();
     if (res.status !== 200) return show("member", { error: "That didn't save. Try again." });
     showMember(res.body.state, {
-      focus: S.focus, date: S.date,
+      focus: S.focus, date: S.date, hourFocus: S.hourFocus,
       note: !batch.added.length ? "Saved." : {
         sent: "Saved. What's free now on those hours is in your Telegram.",
         failed: "Saved, but the bot couldn't message you what's free now.",
@@ -138,7 +139,7 @@ function dropInvite() {
 function logOut() {
   session.set(null);
   show("signedout", {
-    state: null, saved: new Set(), draft: new Set(), focus: null, tab: "weekly", date: null, note: "", team: null, newInvite: null,
+    state: null, saved: new Set(), draft: new Set(), focus: null, tab: "weekly", date: null, hourFocus: null, note: "", team: null, newInvite: null,
   });
 }
 
@@ -313,22 +314,34 @@ function datesCard() {
     <div class="cal">${WEEKDAYS.map(d => `<div class="dh">${d}</div>`).join("")}${cells}</div></div>`;
 }
 
-// The chosen day's hours. A day not open yet says when booking opens.
+// The chosen day's hours. A day not open yet says when booking opens. The last tapped hour
+// shows its free courts underneath, each linking to its booking page.
 function dayCard() {
   if (!S.date) return `<div class="card"><h2>Pick a day</h2><p class="sub" style="margin:0">Click a day, then the hours you want to play.</p></div>`;
   const { availability: avail, window_end: windowEnd } = S.state;
   const notOpen = S.date > windowEnd;
+  const focus = h => S.hourFocus === h.hour ? "focus" : "";
   const hour = h => {
-    if (h.state === "weekly") return `<div class="hour cov" title="Already in your Weekly hours"><b>${hh(h.hour)}</b><span>✓ Weekly</span></div>`;
+    // Covered by a weekly watch: tapping only shows its courts.
+    if (h.state === "weekly") return `<button class="hour cov ${focus(h)}" data-peek="${h.hour}" title="Already in your Weekly hours"><b>${hh(h.hour)}</b><span>✓ Weekly</span></button>`;
     const label = h.state === "watching" ? "✓ Watching" : h.state === "free" ? `${h.free} free`
       : { booked: "Booked", "not open": "Not open", "no session": "No session" }[h.state];
-    return `<button class="hour ${h.state === "watching" ? "on" : h.state === "free" ? "free" : ""}" data-hour="${h.hour}" ${S.busy ? "disabled" : ""}
+    return `<button class="hour ${h.state === "watching" ? "on" : h.state === "free" ? "free" : ""} ${focus(h)}" data-hour="${h.hour}" ${S.busy ? "disabled" : ""}
       aria-pressed="${h.state === "watching"}"><b>${hh(h.hour)}</b><span>${label}</span></button>`;
   };
   const hours = dayHours(avail, S.draft, S.date, windowEnd);
   return `<div class="card"><h2>${dayLabel(S.date)}</h2>
     <p class="sub">${hours.length ? "Click the hours you want to play." : "No court hours left that day."}${notOpen ? ` Booking opens at midnight on ${dayLabel(opensOn(S.date, londonNow(), windowEnd))}.` : ""}</p>
-    <div class="hours">${hours.map(hour).join("")}</div></div>`;
+    <div class="hours">${hours.map(hour).join("")}</div>${hourDetail(hours.find(h => h.hour === S.hourFocus))}</div>`;
+}
+
+function hourDetail(h) {
+  if (!h) return "";
+  const why = { watching: "You are watching this hour.", weekly: "In your Weekly hours." }[h.state];
+  const courts = h.courts.length
+    ? `<div class="links">${h.courts.map(c => `<a class="book" href="${courtPage(c)}" target="_blank" rel="noopener">Court ${c} ↗</a>`).join("")}</div>`
+    : `<span class="chip">${{ booked: "All booked", "not open": "Not open yet", "no session": "No session" }[h.status]}</span>`;
+  return `<div class="detail"><h3>${hh(h.hour)}</h3>${why ? `<p>${why}</p>` : ""}${courts}</div>`;
 }
 
 function watchesCard() {
@@ -345,7 +358,7 @@ function footer() {
   const { last_check: at, window_end: windowEnd } = S.state;
   const checked = !at ? "Courts not checked yet"
     : `Courts last checked at ${at.slice(11, 16)} ${at.slice(0, 10) === londonNow().date ? "today" : `on ${dayLabel(at.slice(0, 10))}`}`;
-  return `<footer>${checked} · Bookable up to ${dayLabel(windowEnd)} · Booking stays on Camden Active</footer>`;
+  return `<footer>${checked} · Bookable up to ${dayLabel(windowEnd)}</footer>`;
 }
 
 function bottomBar() {
@@ -437,7 +450,9 @@ document.addEventListener("click", e => {
     return S.tab === "members" ? loadTeam() : undefined;
   }
   const day = e.target.closest(".day");
-  if (day) { S.date = day.dataset.date; return render(); }
+  if (day) { Object.assign(S, { date: day.dataset.date, hourFocus: null }); return render(); }
+  const peek = e.target.closest(".hour[data-peek]");
+  if (peek) { S.hourFocus = Number(peek.dataset.peek); return render(); }
   const hour = e.target.closest(".hour[data-hour]");
   if (hour) {
     if (S.busy) return;

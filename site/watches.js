@@ -92,12 +92,23 @@ export function dayHours(avail, draft, date, windowEnd) {
   for (const k of draft) if (watchOf(k).date === date) hours.push(watchOf(k).hour);
   return [...new Set(hours)].sort((a, b) => a - b).map(hour => {
     const a = rows.get(hour);
-    const free = date > windowEnd || !a ? 0 : a.free_courts.length;
+    const courts = date > windowEnd || !a ? [] : a.free_courts;
     const state = weekly(hour) ? "weekly" : watching(hour) ? "watching"
       : date > windowEnd ? "not open" : a ? a.status : "no session";
-    return { hour, state, free };
+    // The tile's state hides availability once watched, so `status` keeps it for the detail.
+    const status = date > windowEnd ? "not open" : a ? a.status : "no session";
+    return { hour, state, status, free: courts.length, courts };
   });
 }
+
+// A court's booking page on Camden Active: the same pages as court_page() in
+// supabase/migrations/20261014120000_cancellation_alerts.sql and COURTS in notifier/scraper.py.
+const COURT_PAGES = {
+  1: "171/lincoln-s-inn-fields-tennis-court-1/",
+  2: "176/lincoln-s-inn-fields-tennis-court-2/",
+  3: "177/lincoln-s-inn-fields-tennis-court-3/",
+};
+export const courtPage = court => `https://camdenactive.camden.gov.uk/courses/detail/${COURT_PAGES[court]}`;
 
 // Booking for a date opens at midnight as many days before it as window_end is after today.
 export const opensOn = (date, now, windowEnd) => {

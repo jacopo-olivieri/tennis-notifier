@@ -1,6 +1,6 @@
 import { assertEquals } from "jsr:@std/assert@1";
 import {
-  calendar, changes, dayHours, gridHours, keyOf, londonNow, nextDates, opensOn, upcoming, watchLines, weekCell,
+  calendar, changes, courtPage, dayHours, gridHours, keyOf, londonNow, nextDates, opensOn, upcoming, watchLines, weekCell,
 } from "./watches.js";
 
 // Thu 15 Oct 2026, 09:30 London; window_end is today + 34.
@@ -119,6 +119,12 @@ Deno.test("a day lists only the hours a court runs, each free, covered by a week
     [9, "weekly", 0], // covered by the Saturday weekly watch, so not clickable
     [10, "watching", 1],
   ]);
+  // Which courts are free, and what availability says even when the tile shows a watch.
+  assertEquals(hours.map(h => [h.hour, h.status, h.courts]), [[8, "free", [1, 2]], [9, "booked", []], [10, "free", [3]]]);
+});
+
+Deno.test("each court links to its own Camden Active page", () => {
+  assertEquals(courtPage(2), "https://camdenactive.camden.gov.uk/courses/detail/176/lincoln-s-inn-fields-tennis-court-2/");
 });
 
 Deno.test("a watched hour shows on its day even when no court runs then", () => {

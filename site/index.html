@@ -120,8 +120,16 @@
   .hour span { font-size:11px; color:var(--muted); }
   .hour.free span { color:var(--acc-ink); font-weight:600; }
   .hour.on { background:var(--acc); color:var(--acc-fg); } .hour.on span { color:inherit; opacity:.85; }
-  .hour.cov { background:var(--acc-soft); cursor:default; } .hour.cov span { color:var(--acc-ink); }
+  .hour.cov { background:var(--acc-soft); } .hour.cov span { color:var(--acc-ink); }
   .hour.on span, .hour.cov span { font-weight:600; }
+  .hour.focus { outline:2px solid var(--fg); outline-offset:1px; }
+  .detail { margin-top:14px; padding-top:12px; border-top:1px solid var(--line); }
+  .detail h3 { font-size:14px; font-weight:600; margin:0 0 2px; font-variant-numeric:tabular-nums; }
+  .detail p { font-size:13px; color:var(--muted); margin:0 0 10px; }
+  .detail h3 + .links, .detail h3 + .chip { margin-top:8px; }
+  .links { display:flex; gap:6px; flex-wrap:wrap; }
+  .book { display:inline-flex; align-items:center; padding:5px 11px; border-radius:20px; font-size:13px; font-weight:600; background:var(--acc-soft); color:var(--acc-ink); text-decoration:none; white-space:nowrap; }
+  .book:hover { background:var(--acc); color:var(--acc-fg); }
 
   .rows > div { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 0; border-top:1px solid var(--line); font-size:14px; font-variant-numeric:tabular-nums; }
   .rows > div:first-child { border-top:0; padding-top:2px; }
