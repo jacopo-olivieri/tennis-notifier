@@ -1,5 +1,5 @@
 import { assertEquals } from "jsr:@std/assert@1";
-import { bookingLines, bookingRequest, changeForm, changeRequest, freeWarning, playerForm } from "./bookings.js";
+import { bookingLines, bookingRequest, changeForm, changeRequest, freeWarning, lineIds, playerForm } from "./bookings.js";
 
 Deno.test("a player form becomes a trimmed name and address", () => {
   assertEquals(playerForm(" Anna ", " anna@example.com "), { player: { name: "Anna", email: "anna@example.com" } });
@@ -121,8 +121,10 @@ Deno.test("the warning names each slot the latest check shows free", () => {
 
 // --- changing a line's players and note --------------------------------------------
 
+// The owner's view of a booking. Players 1 and 3 are two different people both called Anna.
+const NAMES = { 1: "Anna", 2: "Bob", 3: "Anna" };
 const owned = (id, court, hour, player_ids, extra = {}) =>
-  b(court, "2026-11-12", hour, player_ids.map(i => ["Anna", "Bob", "Anna"][i - 1]), { id, player_ids, paid_by: null, ...extra });
+  b(court, "2026-11-12", hour, player_ids.map(i => NAMES[i]), { id, player_ids, paid_by: null, ...extra });
 
 Deno.test("the owner's bookings merge only when the same players are on them, not just the same names", () => {
   assertEquals(labels([owned(1, 2, 15, [1, 2]), owned(2, 3, 15, [2, 3])]),
@@ -131,6 +133,7 @@ Deno.test("the owner's bookings merge only when the same players are on them, no
 
 Deno.test("changing a line starts from its players and note", () => {
   const [line] = bookingLines([owned(7, 2, 15, [1, 2], { note: "balls" }), owned(8, 3, 15, [1, 2], { note: "balls" })]);
+  assertEquals(lineIds(line), [7, 8]);
   assertEquals(changeForm(line), { ids: [7, 8], players: [1, 2], note: "balls" });
 });
 

@@ -29,7 +29,7 @@
   - Deleting a player takes them off bookings that haven't started.
     - A player still named on a booking (as a player on a started one, or as the payer of any) is kept, marked `deleted_at`, so the payer stays the payer. One named nowhere is deleted outright.
     - A deleted player is out of `list_players` and can't be saved.
-    - A trigger refuses a deleted player as a booking's player or payer, with the same 23503 as an unknown one.
+    - A trigger refuses a deleted player as a booking's player or payer with 55000 (a 409), e.g. "Anna has been deleted from your players.". This covers a form left open while the player was deleted.
     - The foreign keys no longer cascade or set null.
   - `housekeep()` deletes bookings once 30 days have passed since their hour started, called off or not. Then it deletes marked players no booking names any more.
 - **Edge Function:**
@@ -49,3 +49,20 @@
   - Call off removed the line.
   - Deleting Anna showed "No players yet" on her booking.
   - A plain member sees no Change, Call off or Add.
+- **From the review:**
+  - Fixed:
+    - A deleted player chosen on a stale form got a generic 400. It now gets the 409 refusal naming them.
+    - `ownerCall` now shows a 409's message itself, so `bookingCall` is no longer a copy of it.
+    - The repeated line-id expressions became `lineIds(line)`.
+    - The change form's "Cancel" is now "Don't change" (`close-change`). The glossary keeps "cancel" for a slot coming free.
+    - The call-off comment no longer mentions the sheet.
+    - The test fixture says outright that two players share a name.
+  - Left for later tickets:
+    - `housekeep()` will also clear calendar and sheet bookkeeping and finished holds once those tables exist.
+    - Withdrawing calendar invites on deletion or call-off comes with ticket 05.
+  - Left as is:
+    - The "has started" expression and the refusal wording repeat `record_bookings`, as ticket 02 left them.
+    - `set_booking_players` keeps the spec's name, though it also sets the note.
+    - The housekeep tests stay beside the other booking-change tests.
+    - Soft-deleting players goes beyond the spec's data model. It is the smallest way to keep a deleted payer as the payer. A deleted player's name and email stay until 30 days after their last booking.
+  - For the owner: bookings are cleared 30 days after their hour *starts*. User Story 51 says "after they are played", which would be an hour later.

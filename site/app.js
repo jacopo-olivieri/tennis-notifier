@@ -11,7 +11,7 @@ import {
   watchLines, weekCell,
 } from "./watches.js";
 import { inviteLink, inviteToken, memberLine, withoutInvite } from "./invites.js";
-import { bookingLines, bookingRequest, changeForm, changeRequest, freeWarning, playerForm } from "./bookings.js";
+import { bookingLines, bookingRequest, changeForm, changeRequest, freeWarning, lineIds, playerForm } from "./bookings.js";
 
 const SESSION_KEY = "court-watch-session";
 const blankPlayer = () => ({ name: "", email: "" });
@@ -158,11 +158,12 @@ function logOut() {
 }
 
 // The owner's calls: the reply, or null after showing what went wrong. A 401 means the
-// session ended.
+// session ended; a refusal (409) shows the server's words.
 async function ownerCall(method, path, failed, body) {
   try {
     const res = await api(method, path, body);
     if (res.status === 401) { logOut(); return null; }
+    if (res.status === 409) { show("member", { error: res.body.message }); return null; }
     if (res.status !== 200) { show("member", { error: failed }); return null; }
     return res;
   } catch {
@@ -270,23 +271,14 @@ async function recordBooking() {
   show("member", { state: res.body.state, newBooking: blankBooking(), bookingWarning: warning, note: warning ? "" : "Booking recorded." });
 }
 
-// A change to bookings: the reply, or null after showing what went wrong. A refusal (409),
-// for a booking that has started, been called off or been booked already, shows the
-// server's words.
+// A change to bookings, whose reply carries the new state: as ownerCall, once at a time.
+// A refusal is for a booking that has started, been called off or been booked already,
+// or a player deleted since the form was drawn.
 async function bookingCall(method, path, body, failed) {
   if (S.busy) return null;
   Object.assign(S, { busy: true, error: "" });
   render();
-  try {
-    const res = await api(method, path, body);
-    if (res.status === 401) { logOut(); return null; }
-    if (res.status === 409) { show("member", { error: res.body.message }); return null; }
-    if (res.status !== 200) { show("member", { error: failed }); return null; }
-    return res;
-  } catch {
-    show("member", { error: UNREACHABLE });
-    return null;
-  }
+  return ownerCall(method, path, failed, body);
 }
 
 // Sets the players and note of every booking on the line being changed.
@@ -295,7 +287,8 @@ async function saveChange() {
   if (res) show("member", { state: res.body.state, change: null, note: "Booking changed." });
 }
 
-// Calls off every booking on a line. Nothing changes on Camden Active or in the sheet.
+// Calls off every booking on a line: it only marks them called off (call_off), so
+// nothing changes on Camden Active.
 async function callOff(ids, label) {
   if (S.busy || !confirm(`Call off ${label}? It leaves everyone's list. Nothing changes on Camden Active.`)) return;
   const res = await bookingCall("POST", "/bookings/call-off", { ids }, "Couldn't call that off. Try again.");
@@ -426,15 +419,14 @@ function bookingsCard() {
   const owner = S.state.member.is_owner;
   const disabled = S.busy ? "disabled" : "";
   const players = l => l.players.length ? esc(l.players.join(", ")) : "No players yet";
-  const ids = l => l.bookings.map(x => x.id).join(" ");
-  const changing = l => S.change && String(S.change.ids) === String(l.bookings.map(x => x.id));
+  const changing = l => S.change && String(S.change.ids) === String(lineIds(l));
   const actions = l => !owner ? "" : changing(l)
     ? `<form class="recform changeform" data-form="change"><div class="sec">Players</div>${playerPicker("change")}
         <label>Note <input data-field="change.note" value="${esc(S.change.note)}" placeholder="Optional, e.g. bring balls" autocomplete="off" ${disabled}></label>
         <span class="row-r"><button class="btn primary" ${disabled}>${S.busy ? "Saving…" : "Save"}</button>
-        <button type="button" class="btn ghost" data-act="cancel-change" ${disabled}>Cancel</button></span></form>`
-    : `<span class="row-r"><button class="btn ghost" data-act="change-line" data-ids="${ids(l)}" ${disabled}>Change</button>
-        <button class="btn ghost" data-act="call-off" data-ids="${ids(l)}" data-label="${esc(l.label)}" ${disabled}>Call off</button></span>`;
+        <button type="button" class="btn ghost" data-act="close-change" ${disabled}>Don't change</button></span></form>`
+    : `<span class="row-r"><button class="btn ghost" data-act="change-line" data-ids="${lineIds(l)}" ${disabled}>Change</button>
+        <button class="btn ghost" data-act="call-off" data-ids="${lineIds(l)}" data-label="${esc(l.label)}" ${disabled}>Call off</button></span>`;
   const row = l => `<div class="booking"><b>${esc(l.label)}</b><span class="muted">${players(l)}${
     owner ? ` · paid by ${l.paid_by ? esc(l.paid_by) : "you"}` : ""}</span>${l.note ? `<span class="note">${esc(l.note)}</span>` : ""}${actions(l)}</div>`;
   const lines = bookingLines(S.state.bookings);
@@ -683,13 +675,12 @@ document.addEventListener("click", e => {
   }
   if (act === "quick-player") return quickPlayer(target.dataset.for);
   if (act === "change-line") {
-    const ids = target.dataset.ids.split(" ").map(Number);
-    const line = bookingLines(S.state.bookings).find(l => String(l.bookings.map(x => x.id)) === String(ids));
+    const line = bookingLines(S.state.bookings).find(l => String(lineIds(l)) === target.dataset.ids);
     Object.assign(S, { change: { ...changeForm(line), newName: "", newEmail: "" }, error: "", note: "" });
     return render();
   }
-  if (act === "cancel-change") { S.change = null; return render(); }
-  if (act === "call-off") return callOff(target.dataset.ids.split(" ").map(Number), target.dataset.label);
+  if (act === "close-change") { S.change = null; return render(); }
+  if (act === "call-off") return callOff(target.dataset.ids.split(",").map(Number), target.dataset.label);
   if (S.menu && !e.target.closest(".menu-pop")) { S.menu = false; render(); }
 });
 

@@ -74,11 +74,14 @@ export function freeWarning(warnings) {
   return `Saved, but the latest check shows ${all} as free. Check you have the right court and date.`;
 }
 
+// A line's booking ids, which also name the line on the page.
+export const lineIds = line => line.bookings.map(x => x.id);
+
 // The owner's change form for a line, to start from: {ids, players, note}, where ids are
 // the line's bookings and players their player ids. Every booking on a line has the same
 // players and note.
 export function changeForm(line) {
-  return { ids: line.bookings.map(x => x.id), players: [...line.bookings[0].player_ids], note: line.note ?? "" };
+  return { ids: lineIds(line), players: [...line.bookings[0].player_ids], note: line.note ?? "" };
 }
 
 // The change form as the body of PATCH /bookings, which sets every booking on the line.

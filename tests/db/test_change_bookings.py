@@ -171,7 +171,9 @@ def test_a_deleted_player_cant_be_chosen_or_saved_again(db):
     for call in [lambda: record(db, o, [slot(1, THU_15_OCT, 18)], [anna["id"]]),
                  lambda: record(db, o, [slot(1, THU_15_OCT, 18)], paid_by=anna["id"]),
                  lambda: set_players(db, o, [booking], [anna["id"]])]:
-        assert refused(db, call).sqlstate == "23503"
+        e = refused(db, call)
+        assert isinstance(e, psycopg.errors.ObjectNotInPrerequisiteState)
+        assert e.diag.message_primary == "Anna has been deleted from your players."
     assert db.call("save_player", o, anna["id"], "Anna", None) is None
     db.call("delete_player", o, anna["id"])  # again: nothing to do
 

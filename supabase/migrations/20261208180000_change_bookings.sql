@@ -86,17 +86,20 @@ alter table booking drop constraint booking_paid_by_fkey,
 alter table booking_player drop constraint booking_player_player_id_fkey,
   add constraint booking_player_player_id_fkey foreign key (player_id) references player;
 
--- Refuses a deleted player on a booking or as its payer, as an unknown one is (23503).
--- The trigger's argument names the column holding the player.
+-- Refuses a deleted player on a booking or as its payer with 55000, naming them, e.g.
+-- "Anna has been deleted from your players.", since a form open since may still offer
+-- them. The trigger's argument names the column holding the player.
 create function refuse_deleted_player() returns trigger
 language plpgsql
 set search_path = public, pg_catalog
 as $$
 declare
-  chosen bigint := (to_jsonb(new)->>tg_argv[0])::bigint;
+  gone text;
 begin
-  if exists (select from player p where p.id = chosen and p.deleted_at is not null) then
-    raise exception 'player % has been deleted', chosen using errcode = 'foreign_key_violation';
+  select p.name into gone from player p
+  where p.id = (to_jsonb(new)->>tg_argv[0])::bigint and p.deleted_at is not null;
+  if found then
+    raise exception '% has been deleted from your players.', gone using errcode = 'object_not_in_prerequisite_state';
   end if;
   return new;
 end
