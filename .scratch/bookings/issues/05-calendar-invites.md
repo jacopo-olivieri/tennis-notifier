@@ -4,7 +4,7 @@
 
 **Blocked by:** 03, 04
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] `calendar_entries()` returns one entry per player per unbroken stretch on a date, merged across back-to-back hours and side-by-side courts, and groups players whose stretch and courts are identical into one entry; the spec's three examples each produce the entries it lists
 - [x] Bookings with no players produce an entry with no guests; players with no email are named in the entry's text only; called-off and started bookings produce nothing
@@ -15,7 +15,7 @@
 - [x] After 5 failures in a row, or at once when Google reports access revoked, the owner gets one Telegram message and a banner; a later success clears both
 - [x] Google trouble never withholds a Healthchecks ping
 - [x] SQL tests cover the entry rules and the pending and stuck marks; `planCalendar` is tested as a pure function
-- [ ] Checked by hand: a test booking inviting a second address arrives, updates when an hour is added, and is withdrawn on call-off; the ticket records how it looks for a non-Google address
+- [x] Checked by hand: a test booking inviting a second address arrives, updates when an hour is added, and is withdrawn on call-off; the ticket records how it looks for a non-Google address
 
 ## Comments
 
@@ -84,3 +84,11 @@
   - `20261209120000_mark_dirty_where.sql` replaces `mark_dirty()`, adding a WHERE that matches every row. It was applied to production in one transaction.
   - `tests/test_migrations_update_with_where.py` checks that every function's latest UPDATE and DELETE has a WHERE. It failed on `mark_dirty` before the fix.
 - **Checked live:** `PATCH /players/1` as the owner, with Andrea's name and email unchanged, returned 200. The change was counted and sent in the same request, leaving nothing pending and no failures.
+
+**2026-12-09:** Checked by hand by the owner, with a test player at their LSE address (Microsoft 365, not Google).
+- The calendar invite arrived.
+- Recording the next hour on the same court with the same player updated that calendar invite to cover both hours, rather than sending a second one.
+- Calling it off withdrew it.
+- The owner reported no problems with how it shows in Outlook.
+
+The owner noted that a booking's date, hour or court can't be corrected after a typo. Calling it off and recording it again is the only way. No ticket covers this yet.
