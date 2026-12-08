@@ -11,9 +11,11 @@ create table player (
 );
 alter table player enable row level security;
 
--- Adds a player when `player_id` is null, otherwise replaces that player's name and email.
--- Both are trimmed; a blank name or an address that isn't one is refused (23514) and a blank email address is stored as none. Returns the player as {"id", "name", "email"},
--- or null when there is no player `player_id`.
+-- Adds a player when `player_id` is null, otherwise replaces that player's name and
+-- email. Both are trimmed. A missing or blank name, or an address that isn't one, is
+-- refused (23502, 23514); a blank address is stored as none. Returns the player as
+-- {"id", "name", "email"}, or null when there is no player `player_id`.
+-- The owner check comes first, so anyone else gets 42501 whatever they send.
 create function save_player(owner_id bigint, player_id bigint, name text, email text) returns jsonb
 language plpgsql
 set search_path = public, pg_catalog
@@ -32,7 +34,7 @@ begin
       return null;
     end if;
   end if;
-  return jsonb_build_object('id', saved.id, 'name', saved.name, 'email', saved.email);
+  return to_jsonb(saved) - 'created_at';
 end
 $$;
 
@@ -55,7 +57,7 @@ as $$
 begin
   perform require_owner(owner_id);
   return coalesce((
-    select jsonb_agg(jsonb_build_object('id', p.id, 'name', p.name, 'email', p.email) order by lower(p.name), p.id)
+    select jsonb_agg(to_jsonb(p) - 'created_at' order by lower(p.name), p.id)
     from player p
   ), '[]');
 end

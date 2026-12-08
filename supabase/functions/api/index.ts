@@ -117,13 +117,14 @@ async function asOwner(req: Request, act: (ownerId: number) => Promise<unknown>)
 }
 
 // Adds the player when `playerId` is null. The body is {name, email}; email may be
-// missing, null or blank for a player without one.
+// missing, null or blank for a player without one. A body that isn't one is sent on
+// without a name, so save_player still refuses a non-owner (403) before the data (400).
 async function savePlayer(req: Request, ownerId: number, playerId: number | null): Promise<unknown> {
   const body = await req.json().catch(() => null);
-  if (typeof body?.name !== "string" || (body.email != null && typeof body.email !== "string")) {
-    return json({ error: "bad_request" }, 400);
-  }
-  const saved = await rpc("save_player", { owner_id: ownerId, player_id: playerId, name: body.name, email: body.email ?? null });
+  const ok = typeof body?.name === "string" && (body.email == null || typeof body.email === "string");
+  const saved = await rpc("save_player", {
+    owner_id: ownerId, player_id: playerId, name: ok ? body.name : null, email: ok ? body.email ?? null : null,
+  });
   return saved ?? json({ error: "not_found" }, 404);
 }
 

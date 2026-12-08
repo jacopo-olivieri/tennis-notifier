@@ -10,7 +10,7 @@
 - [ ] Bookings with no players produce an entry with no guests; players with no email are named in the entry's text only; called-off and started bookings produce nothing
 - [ ] Each event has the spec's title, the venue, London start and end times, the players per hour and the owner's note, and notifies all guests
 - [ ] `planCalendar` updates an existing entry in place when its stretch grows, shrinks or changes courts while keeping guests, deletes an entry whose last guest left, and plans nothing when nothing changed
-- [ ] Recording, changing players, calling off and deleting a player each reach Google in the same request when it is available
+- [ ] Recording, changing players, calling off, and saving (renaming, changing the address) or deleting a player each reach Google in the same request when it is available; `save_player` and `delete_player` (ticket 01) must mark the sync dirty too
 - [ ] When Google fails, the booking is still saved, the Bookings tab shows "not sent yet" to the owner, and the regular check triggers a retry only when something is pending
 - [ ] After 5 failures in a row, or at once when Google reports access revoked, the owner gets one Telegram message and a banner; a later success clears both
 - [ ] Google trouble never withholds a Healthchecks ping

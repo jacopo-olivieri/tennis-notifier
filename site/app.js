@@ -13,6 +13,7 @@ import { inviteLink, inviteToken, memberLine, withoutInvite } from "./invites.js
 import { playerForm } from "./bookings.js";
 
 const SESSION_KEY = "court-watch-session";
+const blankPlayer = () => ({ name: "", email: "" });
 const UNREACHABLE = "Couldn't reach the server. Try again in a minute.";
 const WEEKDAY_PLURALS = ["Mondays", "Tuesdays", "Wednesdays", "Thursdays", "Fridays", "Saturdays", "Sundays"];
 const S = {
@@ -26,7 +27,7 @@ const S = {
   team: null, // the owner's Members tab: {members, invites} from GET /members
   newInvite: null, // the invite just made, {id, link}; its token can't be fetched again
   players: null, // the owner's player list from GET /players: [{id, name, email}]
-  newPlayer: { name: "", email: "" }, // the add form as typed, kept across re-renders
+  newPlayer: blankPlayer(), // the add form as typed, kept across re-renders
   editing: null, // the player being edited: {id, name, email} as typed
 };
 
@@ -145,7 +146,7 @@ function logOut() {
   session.set(null);
   show("signedout", {
     state: null, saved: new Set(), draft: new Set(), focus: null, tab: "weekly", date: null, hourFocus: null, note: "", team: null, newInvite: null,
-    players: null, newPlayer: { name: "", email: "" }, editing: null,
+    players: null, newPlayer: blankPlayer(), editing: null,
   });
 }
 
@@ -216,7 +217,7 @@ async function savePlayer(form) {
     "Couldn't save that player. Try again.", { body: checked.player, reload: loadPlayers });
   if (res) {
     if (id) S.editing = null;
-    else S.newPlayer = { name: "", email: "" };
+    else S.newPlayer = blankPlayer();
     render();
   }
 }
@@ -338,8 +339,9 @@ function bookingsCard() {
 // The owner's address book. Email addresses appear only here, for the owner.
 function playersCard() {
   const disabled = S.busy || !S.players ? "disabled" : "";
-  const fields = (form, kind) => `<input data-field="${kind}.name" value="${esc(form.name)}" placeholder="Name" aria-label="Name" autocomplete="off">
-    <input data-field="${kind}.email" value="${esc(form.email)}" placeholder="Email (optional)" aria-label="Email address" inputmode="email" autocomplete="off">`;
+  // data-field names where the input event keeps what's typed: S.newPlayer or S.editing.
+  const fields = (form, key) => `<input data-field="${key}.name" value="${esc(form.name)}" placeholder="Name" aria-label="Name" autocomplete="off">
+    <input data-field="${key}.email" value="${esc(form.email)}" placeholder="Email (optional)" aria-label="Email address" inputmode="email" autocomplete="off">`;
   const row = p => S.editing?.id === p.id
     ? `<div><form class="playerform" data-form="edit">${fields(S.editing, "editing")}
         <button class="btn primary" ${disabled}>Save</button><button type="button" class="btn ghost" data-act="cancel-edit">Cancel</button></form></div>`

@@ -9,6 +9,9 @@ def add(db, owner_id, name, email=None):
     return db.call("save_player", owner_id, None, name, email)
 
 
+# --- adding, editing and deleting -------------------------------------------
+
+
 def test_the_owner_adds_players_and_sees_them_by_name(db):
     o = owner(db)
 
@@ -48,20 +51,6 @@ def test_the_owner_clears_a_players_address(db):
     assert db.call("list_players", o) == [{"id": bob["id"], "name": "Bob", "email": None}]
 
 
-def test_names_and_addresses_are_saved_without_surrounding_spaces(db):
-    o = owner(db)
-
-    assert add(db, o, "  Anna ", " anna@example.com ") | {"id": 0} == {"id": 0, "name": "Anna", "email": "anna@example.com"}
-
-
-@pytest.mark.parametrize("name", ["", "   ", None])
-def test_a_player_needs_a_name(db, name):
-    o = owner(db)
-
-    with pytest.raises(psycopg.errors.IntegrityError):
-        add(db, o, name)
-
-
 def test_the_owner_deletes_a_player(db):
     o = owner(db)
     anna, bob = add(db, o, "Anna"), add(db, o, "Bob")
@@ -79,6 +68,22 @@ def test_saving_a_player_who_has_been_deleted_returns_nothing(db):
     assert db.call("save_player", o, bob["id"], "Bob", None) is None
     assert db.call("list_players", o) == []
 
+
+# --- what a player must have ------------------------------------------------
+
+
+def test_names_and_addresses_are_saved_without_surrounding_spaces(db):
+    o = owner(db)
+
+    assert add(db, o, "  Anna ", " anna@example.com ") | {"id": 0} == {"id": 0, "name": "Anna", "email": "anna@example.com"}
+
+
+@pytest.mark.parametrize("name", ["", "   ", None])
+def test_a_player_needs_a_name(db, name):
+    o = owner(db)
+
+    with pytest.raises(psycopg.errors.IntegrityError):
+        add(db, o, name)
 
 
 @pytest.mark.parametrize("email", ["bob", "bob@", "@example.com", "bob@example", "bob smith@example.com"])
@@ -132,3 +137,16 @@ def test_a_members_state_never_carries_a_players_email_address(db):
 
     assert "bob@example.com" not in str(db.call("member_state", friend))
     assert "bob@example.com" not in str(db.call("member_state", o))
+
+
+def test_a_non_owner_sending_no_name_is_still_refused_as_not_the_owner(db):
+    owner(db)
+    friend = member(db, FRIEND, "Friend")
+
+    with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        db.call("save_player", friend, None, None, None)
+
+
+def test_a_removed_owner_id_is_refused(db):
+    with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        db.call("list_players", 12345)

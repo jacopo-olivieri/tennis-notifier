@@ -27,3 +27,9 @@
 - **Edge Function:** `GET /players`, `POST /players`, `PATCH /players/:id` (404 if gone) and `DELETE /players/:id`. The owner routes now turn SQLSTATE 22…/23… into 400.
 - **Site:** a Bookings tab for every member. It shows "Upcoming bookings" (empty until ticket 02). The owner also gets a Players card with add, inline edit and delete. `site/bookings.js` checks the form before sending, with 4 `deno test`s.
 - Checked in a browser against a stub API: add, a refused address, edit, clearing an address, delete, and a member's view showing no player list.
+- **From the review:**
+  - Fixed: a non-owner sending a malformed body to `POST`/`PATCH /players` got 400, not 403. A bad body now reaches `save_player` without a name, and its owner check comes first. Also fixed: test sections, the removed-owner-id case, a duplicated player JSON shape, and a repeated blank form in `app.js`. Ticket 05 now says that saving or deleting a player must mark the sync dirty.
+  - Left:
+    - The email pattern lives in both the migration and `bookings.js`: the server is the rule, and the site only gives a friendlier message.
+    - `asOwner` acts may return their own Response (for the 404).
+    - Two players can share a first name, which will clash when ticket 06 matches sheet columns by first name.
