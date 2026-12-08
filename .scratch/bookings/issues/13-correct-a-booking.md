@@ -35,3 +35,9 @@
 - **Tests:** 16 SQL tests in `tests/db/test_correct_bookings.py`; 4 `planCalendar` tests and 4 site tests.
 - **Deploy:** apply the migration, then deploy `api`, then the site (an old site still works with the new API, since `slots` is optional).
 - **The hand check, for the owner:** record a test booking with a player who has an email address. Change its hour and court, and check the calendar invite updates in place with the reply kept. Change its date and check the same. Add a second court and then drop it again.
+
+**2026-12-08:** Deployed, from the agent's session.
+- **Migration:** `20261210000000_correct_bookings.sql` applied to production in one transaction with `supabase db query --remote`. Only `service_role` may run `correct_bookings`, and `booking_payer_not_deleted` has its new condition.
+- **`api`:** redeployed with `verify_jwt` off. An unsigned `PATCH /bookings` gets 401 `signed_out`.
+- **Site:** `main` fast-forwarded to `bookings` and pushed, so Pages publishes the new Change form.
+- **Still open:** the hand check, above.
