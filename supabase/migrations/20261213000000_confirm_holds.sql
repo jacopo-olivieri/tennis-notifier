@@ -2,7 +2,10 @@
 -- (later the scan job, on seeing the payment): confirm_hold turns each of the hold's slots
 -- into a booking made by tap and paid by the owner, with its share of the amount charged.
 -- From then on they are bookings like any other, so players, calendar invites and sheet
--- lines follow. A hold whose link lapsed unpaid can be dismissed instead.
+-- lines follow. A hold whose link lapsed unpaid can be dismissed instead. housekeep()
+-- already deletes every hold, finished or not, once its hours are over; until then a
+-- finished one stays, so a second "I've paid" from a stale page still finds it and makes
+-- nothing.
 
 alter table hold add column confirmed_at timestamp;
 
@@ -11,7 +14,8 @@ alter table hold add column confirmed_at timestamp;
 -- add up to what was charged; none when the amount isn't known). Returns how many
 -- bookings it made: 0 for a hold already confirmed, which makes nothing again; null for
 -- no such hold. A hold whose link has lapsed can still be confirmed, since the owner may
--- have paid in time. Refused: anyone but the owner, 42501; a dismissed hold, 55000.
+-- have paid in time, and so can one whose hour has started: the court was paid for. (The
+-- site only offers "I've paid" until then.) Refused: anyone but the owner, 42501; a dismissed hold, 55000.
 create function confirm_hold(owner_id bigint, hold_id bigint) returns int
 language plpgsql
 set search_path = public, pg_catalog
@@ -51,7 +55,7 @@ begin
 end
 $$;
 
--- Dismisses hold `hold_id`, which unpaid: it leaves the owner's list and makes nothing.
+-- Dismisses hold `hold_id`, which went unpaid: it leaves the owner's list and makes nothing.
 -- Returns true, or null for no such hold. A confirmed hold keeps its bookings. Refused:
 -- anyone but the owner, 42501.
 create function dismiss_hold(owner_id bigint, hold_id bigint) returns boolean
@@ -127,24 +131,4 @@ begin
       using errcode = 'object_not_in_prerequisite_state';
   end if;
 end
-$$;
-
--- As before, plus confirmed and dismissed holds.
-create or replace function housekeep() returns void
-language sql
-set search_path = public, pg_catalog
-as $$
-  delete from watch where date + make_interval(hours => hour) <= london_now();
-  delete from slot where date + make_interval(hours => hour) <= london_now();
-  delete from invite where expires_at <= london_now();
-  delete from alert where created_at < london_now() - interval '30 days';
-  delete from slot_change where at < london_now() - interval '30 days';
-  delete from scan_log where at < london_now() - interval '30 days';
-  delete from sheet_line l using booking b
-  where b.id = l.booking_id and b.date + make_interval(hours => b.hour) + interval '30 days' <= london_now();
-  delete from booking where date + make_interval(hours => hour) + interval '30 days' <= london_now();
-  delete from player p where p.deleted_at is not null and not player_in_use(p.id);
-  delete from calendar_entry where date + make_interval(hours => end_hour) <= london_now();
-  delete from hold h where h.confirmed_at is not null or h.dismissed_at is not null or not exists (
-    select from hold_slot s where s.hold_id = h.id and s.date + make_interval(hours => s.hour + 1) > london_now());
 $$;

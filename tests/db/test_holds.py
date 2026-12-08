@@ -308,7 +308,7 @@ def test_dismissing_a_confirmed_hold_leaves_its_bookings(db):
     assert len(made(db)) == 1
 
 
-def test_an_unknown_hold_is_none(db):
+def test_confirming_or_dismissing_an_unknown_hold_finds_nothing(db):
     o = owner(db)
 
     assert confirm(db, o, 999) is None
@@ -335,14 +335,26 @@ def test_a_court_whose_confirmed_booking_was_called_off_can_be_held_again(db):
     start(db, o, [slot(1, THU_15_OCT, 15)])
 
 
-def test_housekeeping_clears_confirmed_and_dismissed_holds_and_keeps_open_ones(db):
+def test_a_paid_hold_confirmed_after_its_hour_started_is_still_booked(db):
+    o = owner(db)
+    h = held(db, o, [slot(1, THU_15_OCT, 15)])
+
+    db.at("2026-10-15 15:10")
+    confirm(db, o, h)
+
+    assert [row[0] for row in made(db)] == [1]
+
+
+def test_housekeeping_clears_confirmed_and_dismissed_holds_once_their_hours_are_over(db):
     o = owner(db)
     confirmed = held(db, o, [slot(1, THU_15_OCT, 15)])
     dismissed = held(db, o, [slot(2, THU_15_OCT, 15)])
-    still_open = held(db, o, [slot(3, THU_15_OCT, 15)])
     confirm(db, o, confirmed)
     dismiss(db, o, dismissed)
 
     db.call("housekeep")
+    assert confirm(db, o, confirmed) == 0  # a second press from a stale page makes nothing
 
-    assert db.rows("select id from hold") == [(still_open,)]
+    db.at("2026-10-15 16:00")
+    db.call("housekeep")
+    assert db.one("select count(*) from hold") == 0

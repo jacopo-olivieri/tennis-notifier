@@ -113,7 +113,7 @@ All dates and hours are London-local, as in v1.
 - `player(id, name, email null, created_at)`: owner-only. Deleting a player removes them from bookings that haven't started.
 - `booking(id, court, date, hour, paid_by → player null, amount null, note, source, created_at, called_off_at null)`: one live booking per court, date and hour. `source` is `tap` or `hand`. `amount` is set only when the system saw the charge.
 - `booking_player(booking_id, player_id)`.
-- `hold(id, pay_url, camden_ref, amount, expires_at, created_at, dismissed_at null)` and `hold_slot(hold_id, court, date, hour)`: one hold is one basket, which may contain several courts.
+- `hold(id, pay_url, camden_ref, amount, expires_at, created_at, confirmed_at null, dismissed_at null)` and `hold_slot(hold_id, court, date, hour)`: one hold is one basket, which may contain several courts.
 - `calendar_entry(id, google_event_id, date, start_hour, end_hour, courts, guests, content_hash)`: what was last sent to Google, so the next run can work out the difference.
 - `sheet_line(id, booking_id, date, hour, court, paid_by, cost_written, content_hash)`: the lines the system manages, the booking each is for, and the key it last wrote them under.
 - `sync_state(target, dirty_since, failures, last_error, notified_at)`: one row each for `calendar` and `sheet`. Any change to bookings, their players or the player list marks both dirty.
