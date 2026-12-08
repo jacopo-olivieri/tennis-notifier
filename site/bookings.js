@@ -77,16 +77,26 @@ export function freeWarning(warnings) {
 // A line's booking ids, which also name the line on the page.
 export const lineIds = line => line.bookings.map(x => x.id);
 
-// The owner's change form for a line, to start from: {ids, players, note}, where ids are
-// the line's bookings and players their player ids. Every booking on a line has the same
-// players and note.
+// The owner's change form for a line, to start from: {ids, date, hours, courts, players,
+// note}, where ids are the line's bookings and players their player ids. Every booking on
+// a line has the same date, players and note, and a line covers each of its courts at
+// each of its hours.
 export function changeForm(line) {
-  return { ids: lineIds(line), players: [...line.bookings[0].player_ids], note: line.note ?? "" };
+  const hours = Array.from({ length: line.end - line.start }, (_, i) => line.start + i);
+  return {
+    ids: lineIds(line), date: line.date, hours, courts: [...line.courts],
+    players: [...line.bookings[0].player_ids], note: line.note ?? "",
+  };
 }
 
-// The change form as the body of PATCH /bookings, which sets every booking on the line.
-export function changeRequest({ ids, players, note }) {
-  return { ids, players, note: note.trim() || null };
+// The change form as the body of PATCH /bookings, which moves the line's bookings to the
+// chosen slots and sets their players and note, or {error} as bookingRequest. The payer
+// stays as it is.
+export function changeRequest({ ids, date, hours, courts, players, note }, now) {
+  const checked = bookingRequest({ date, hours, courts, players, paid_by: null, note }, now);
+  if (checked.error) return checked;
+  const { slots } = checked.body;
+  return { body: { ids, slots, players, note: checked.body.note } };
 }
 
 // What the owner's Bookings tab says about calendar invites, from the state's `calendar`

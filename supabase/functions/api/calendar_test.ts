@@ -116,9 +116,28 @@ Deno.test("an entry with no guests is reused once players are chosen", () => {
   assertEquals(planCalendar([wanted], [old]), { create: [], update: [{ from: old, to: wanted }], delete: [] });
 });
 
-Deno.test("entries on different dates are never paired", () => {
+Deno.test("a corrected booking's entry moves to its new hour and court in place", () => {
+  const old = sent({ start_hour: 15, end_hour: 16, courts: [2] });
+  const wanted = planned({ start_hour: 18, end_hour: 19, courts: [3], hours: [{ hour: 18, court: 3, players: ["Anna"], note: null }] });
+  assertEquals(planCalendar([wanted], [old]), { create: [], update: [{ from: old, to: wanted }], delete: [] });
+});
+
+Deno.test("a corrected booking's entry moves to its new date in place", () => {
   const old = sent();
+  const wanted = planned({ date: "2026-10-16", start_hour: 10, end_hour: 11 });
+  assertEquals(planCalendar([wanted], [old]), { create: [], update: [{ from: old, to: wanted }], delete: [] });
+});
+
+Deno.test("an entry on another date is paired only after every entry on the same date", () => {
+  const thu = sent({ id: 1 });
+  const fri = sent({ id: 2, date: "2026-10-16" });
   const wanted = planned({ date: "2026-10-16" });
+  assertEquals(planCalendar([wanted], [thu, fri]), { create: [], update: [{ from: fri, to: wanted }], delete: [thu] });
+});
+
+Deno.test("entries without shared guests on different dates are never paired", () => {
+  const old = sent({ guests: [] });
+  const wanted = planned({ date: "2026-10-16", guests: [] });
   assertEquals(planCalendar([wanted], [old]), { create: [wanted], update: [], delete: [old] });
 });
 

@@ -21,7 +21,7 @@ _Avoid_: recurring watch, one-off watch, time window
 
 **Hold**: A slot sitting unpaid in someone's Camden Active basket. It shows as booked, and lapses back to free after about 45 minutes if it isn't paid for. The owner's own hold is not yet a booking.
 
-**Booking**: One slot booked and paid for on Camden Active, together with the players chosen for it and the player who paid. Two hours on a court are two bookings, and so are two courts at the same time. Only the owner records and changes bookings, including ones another player paid for; every member can see them. Its players can change until it starts.
+**Booking**: One slot booked and paid for on Camden Active, together with the players chosen for it and the player who paid. Two hours on a court are two bookings, and so are two courts at the same time. Only the owner records and changes bookings, including ones another player paid for; every member can see them. Its players can change until it starts, and until then the owner can correct its date, hour or court if it was recorded wrongly, unless the system saw what Camden charged for it.
 _Avoid_: game, session, reservation
 
 **Player**: A person the owner chooses to play in a booking, kept in a list only the owner sees with a name and, usually, an email address. A player with no email address gets no calendar invite. The player list is separate from the members: a player need not be a member, and a member is not automatically a player. The owner is a player only when chosen, since some bookings are for other people.

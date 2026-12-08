@@ -35,7 +35,8 @@ const S = {
   editing: null, // the player being edited: {id, name, email} as typed
   newBooking: blankBooking(), // the owner's record-a-booking form as chosen
   bookingWarning: "", // after recording slots the latest check shows free: what to double-check
-  change: null, // the line whose players and note are being changed: changeForm (bookings.js) plus newName, newEmail
+  change: null, // the line being changed: changeForm (bookings.js) plus newName, newEmail
+  changeWarning: "", // after a change moved a line to slots the latest check shows free
 };
 
 const BALL = `<svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><circle cx="15" cy="15" r="14" fill="var(--acc)"/><path d="M5 6.5c5 3 6.5 12 0 17M25 6.5c-5 3-6.5 12 0 17" fill="none" stroke="var(--acc-fg)" stroke-width="1.6" stroke-linecap="round"/></svg>`;
@@ -153,7 +154,7 @@ function logOut() {
   session.set(null);
   show("signedout", {
     state: null, saved: new Set(), draft: new Set(), focus: null, tab: "weekly", date: null, hourFocus: null, note: "", team: null, newInvite: null,
-    players: null, newPlayer: blankPlayer(), editing: null, newBooking: blankBooking(), bookingWarning: "", change: null,
+    players: null, newPlayer: blankPlayer(), editing: null, newBooking: blankBooking(), bookingWarning: "", change: null, changeWarning: "",
   });
 }
 
@@ -289,10 +290,18 @@ async function bookingCall(method, path, body, failed) {
   return ownerCall(method, path, failed, body);
 }
 
-// Sets the players and note of every booking on the line being changed.
+// Sets the date, hours, courts, players and note of the line being changed; its payer
+// stays. Refused (409) with the server's words as recording is, and for a booking whose
+// amount the system saw; new slots the latest check shows free get the same warning.
 async function saveChange() {
-  const res = await bookingCall("PATCH", "/bookings", changeRequest(S.change), "Couldn't change that booking. Try again.");
-  if (res) show("member", { state: res.body.state, change: null, note: "Booking changed." });
+  if (S.busy) return;
+  const checked = changeRequest(S.change, londonNow());
+  if (checked.error) return show("member", { error: checked.error });
+  S.changeWarning = "";
+  const res = await bookingCall("PATCH", "/bookings", checked.body, "Couldn't change that booking. Try again.");
+  if (!res) return;
+  const warning = freeWarning(res.body.warnings);
+  show("member", { state: res.body.state, change: null, changeWarning: warning, note: warning ? "" : "Booking changed." });
 }
 
 // Calls off every booking on a line: it only marks them called off (call_off), so
@@ -421,15 +430,27 @@ function playerPicker(key) {
       <button type="button" class="btn ghost" data-act="quick-player" data-for="${key}" ${disabled}>Add</button></div>`;
 }
 
+// A form's date, hours and courts (`key`: newBooking or change), the same for recording a
+// booking and correcting one.
+function slotPicker(key) {
+  const form = S[key];
+  const disabled = S.busy ? "disabled" : "";
+  const pick = (list, value, text) => `<button type="button" class="pick ${form[list].includes(value) ? "on" : ""}" data-act="booking-pick"
+    data-for="${key}" data-list="${list}" data-value="${value}" aria-pressed="${form[list].includes(value)}" ${disabled}>${text}</button>`;
+  return `<label>Date <input type="date" data-field="${key}.date" value="${esc(form.date)}" min="${londonNow().date}" max="${esc(S.state.window_end)}" ${disabled}></label>
+    <div class="sec">Hours</div><div class="picks">${[...new Set([...gridHours(S.state.availability, []), ...form.hours])].sort((a, b) => a - b).map(h => pick("hours", h, hh(h))).join("")}</div>
+    <div class="sec">Courts</div><div class="picks">${[1, 2, 3].map(c => pick("courts", c, `Court ${c}`)).join("")}</div>`;
+}
+
 // Every member's list, merged into lines (bookings.js). The owner also sees who paid, and
-// can change a line's players and note, or call it off.
+// can change a line's date, hours, courts, players and note, or call it off.
 function bookingsCard() {
   const owner = S.state.member.is_owner;
   const disabled = S.busy ? "disabled" : "";
   const players = l => l.players.length ? esc(l.players.join(", ")) : "No players yet";
   const changing = l => S.change && String(S.change.ids) === String(lineIds(l));
   const actions = l => !owner ? "" : changing(l)
-    ? `<form class="recform changeform" data-form="change"><div class="sec">Players</div>${playerPicker("change")}
+    ? `<form class="recform changeform" data-form="change">${slotPicker("change")}<div class="sec">Players</div>${playerPicker("change")}
         <label>Note <input data-field="change.note" value="${esc(S.change.note)}" placeholder="Optional, e.g. bring balls" autocomplete="off" ${disabled}></label>
         <span class="row-r"><button class="btn primary" ${disabled}>${S.busy ? "Saving…" : "Save"}</button>
         <button type="button" class="btn ghost" data-act="close-change" ${disabled}>Don't change</button></span></form>`
@@ -443,7 +464,8 @@ function bookingsCard() {
   const calendar = !notice ? "" : notice.stuck
     ? `<div class="banner" role="alert"><b>Stuck.</b> ${esc(notice.text)} ${retry}</div>`
     : `<p class="sub">${esc(notice.text)} ${retry}</p>`;
-  return `<div class="card"><h2>Upcoming bookings</h2>${calendar}${
+  const warning = S.changeWarning ? `<div class="banner" role="alert"><b>Check this.</b> ${esc(S.changeWarning)}</div>` : "";
+  return `<div class="card"><h2>Upcoming bookings</h2>${calendar}${warning}${
     lines.length ? `<div class="rows">${lines.map(row).join("")}</div>` : `<p class="empty">No bookings yet.</p>`}</div>`;
 }
 
@@ -451,16 +473,11 @@ function bookingsCard() {
 // courts and players, who paid and a note. Every chosen court at every chosen hour is a booking.
 function recordCard() {
   const { newBooking } = S;
-  const today = londonNow().date;
   const disabled = S.busy ? "disabled" : "";
-  const pick = (list, value, text) => `<button type="button" class="pick ${newBooking[list].includes(value) ? "on" : ""}" data-act="booking-pick"
-    data-for="newBooking" data-list="${list}" data-value="${value}" aria-pressed="${newBooking[list].includes(value)}" ${disabled}>${text}</button>`;
   const payer = id => `<option value="${id}" ${String(newBooking.paid_by) === String(id) ? "selected" : ""}>`;
   return `<div class="card"><h2>Record a booking</h2><p class="sub">For courts you've booked and paid for on Camden Active.</p>
     <form class="recform" data-form="record">
-      <label>Date <input type="date" data-field="newBooking.date" value="${esc(newBooking.date)}" min="${today}" max="${esc(S.state.window_end)}" ${disabled}></label>
-      <div class="sec">Hours</div><div class="picks">${gridHours(S.state.availability, []).map(h => pick("hours", h, hh(h))).join("")}</div>
-      <div class="sec">Courts</div><div class="picks">${[1, 2, 3].map(c => pick("courts", c, `Court ${c}`)).join("")}</div>
+      ${slotPicker("newBooking")}
       <div class="sec">Players</div>${playerPicker("newBooking")}
       <label>Paid by <select data-field="newBooking.paid_by" ${disabled}>${payer("")}Me</option>${
         (S.players ?? []).map(p => `${payer(p.id)}${esc(p.name)}</option>`).join("")}</select></label>
@@ -689,7 +706,7 @@ document.addEventListener("click", e => {
   if (act === "quick-player") return quickPlayer(target.dataset.for);
   if (act === "change-line") {
     const line = bookingLines(S.state.bookings).find(l => String(lineIds(l)) === target.dataset.ids);
-    Object.assign(S, { change: { ...changeForm(line), newName: "", newEmail: "" }, error: "", note: "" });
+    Object.assign(S, { change: { ...changeForm(line), newName: "", newEmail: "" }, changeWarning: "", error: "", note: "" });
     return render();
   }
   if (act === "close-change") { S.change = null; return render(); }

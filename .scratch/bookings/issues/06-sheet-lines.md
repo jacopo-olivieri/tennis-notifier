@@ -11,6 +11,7 @@
 - [ ] `cost` is written only when every booking in the line has a known amount and the total differs from what the system last wrote
 - [ ] A line is found again by the key it was last written under, so changing the payer rewrites that line instead of adding another
 - [ ] Lines the system didn't create are never changed, and a called-off booking's line is left as it is
+- [ ] A corrected booking (ticket 13, `correct_bookings`) moves its line to the new date, time and courts rather than adding a second line. A correction updates the booking rows in place, keeping their ids, and deletes bookings left over (they never happened), so key lines in a way that can find a line again after its bookings' date, hour or court changed
 - [ ] A player with no matching column is reported as a warning on the Bookings tab, and is ticked on the next run after the owner adds the column
 - [ ] Dates and times land as real dates and times whatever the sheet's locale
 - [ ] Sheet writes use the same pending, retry and stuck-notice mechanism as calendar invites

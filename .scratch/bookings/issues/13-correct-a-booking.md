@@ -8,16 +8,29 @@
 
 **Why not call off and record again:** that works for calendar invites, but it loses the players, payer and note, which the owner must choose again. Once ticket 06 ships, it would also leave a wrong line in the sheet, because a called-off booking's line is left as it is. A correction is a fix to what was recorded, not a game that didn't happen.
 
-- [ ] On the Bookings tab, each line's Change form for the owner also offers the date, hours and courts, filled in from the line with the same pickers as Record a booking. Saving replaces the line's slots with the chosen ones and keeps its players, payer and note.
-- [ ] A correction may change how many slots there are (two courts picked instead of one, or the reverse). Bookings left over are deleted, not called off, since they never happened. Extra slots become new bookings like the others on the line.
-- [ ] Refused, with nothing changed and a message naming the slot: a booking on the line that has started, a new slot that has started, or a new slot already booked by another live booking. The new slots get the same free-slot warning as recording.
-- [ ] A booking whose amount the system saw (`source` = `tap`) can't be corrected, since its slot is what Camden charged for. Call it off instead.
-- [ ] Each player's calendar invite is updated in place to the new time and courts: same event, same reply, no withdrawal and new invite. `planCalendar` already pairs by shared guests; check it with a test of an hour moved and a court changed.
-- [ ] Once ticket 06 has shipped: the booking's sheet line moves to the new date, time and courts rather than a second line being added. If ticket 06 isn't built yet, ticket 06 must handle it instead; add a box there.
-- [ ] SQL tests cover moving a line, changing its number of slots, each refusal, the tap refusal, and that players, payer and note are kept. `bookingRequest`-style site helpers for the corrected form are tested with `deno test`.
+- [x] On the Bookings tab, each line's Change form for the owner also offers the date, hours and courts, filled in from the line with the same pickers as Record a booking. Saving replaces the line's slots with the chosen ones and keeps its players, payer and note.
+- [x] A correction may change how many slots there are (two courts picked instead of one, or the reverse). Bookings left over are deleted, not called off, since they never happened. Extra slots become new bookings like the others on the line.
+- [x] Refused, with nothing changed and a message naming the slot: a booking on the line that has started, a new slot that has started, or a new slot already booked by another live booking. The new slots get the same free-slot warning as recording.
+- [x] A booking whose amount the system saw (`source` = `tap`) can't be corrected, since its slot is what Camden charged for. Call it off instead.
+- [x] Each player's calendar invite is updated in place to the new time and courts: same event, same reply, no withdrawal and new invite. `planCalendar` already pairs by shared guests; check it with a test of an hour moved and a court changed.
+- [x] Once ticket 06 has shipped: the booking's sheet line moves to the new date, time and courts rather than a second line being added. If ticket 06 isn't built yet, ticket 06 must handle it instead; add a box there.
+- [x] SQL tests cover moving a line, changing its number of slots, each refusal, the tap refusal, and that players, payer and note are kept. `bookingRequest`-style site helpers for the corrected form are tested with `deno test`.
 
 ## Comments
 
 **2026-12-09:** Triage:
 - **Decided by the owner:** one Change form for everything, with date, hours, courts, players and note. No separate Correct button.
 - Ticket 06 is ready-for-agent. If it's built first, it should keep sheet lines keyed so that a corrected booking can move its line, not just add a new one.
+
+**2026-12-08:** Built, not deployed yet.
+- **SQL:** migration `20261210000000_correct_bookings.sql` adds `correct_bookings(owner_id, booking_ids, slots, players, note)`. It moves a line and sets its players and note in one transaction; with `slots` null only the players and note change.
+  - A booking already on a chosen slot stays put. The others move to the remaining slots in time order and keep their ids. Bookings left over are deleted; extra slots become `hand` bookings with the payer of the line's first booking.
+  - A line holding a `tap` booking can still change its players and note; only a change to its slots is refused.
+  - `set_booking_players` stays, but the API no longer calls it.
+- **Edge Function:** `PATCH /bookings` takes `slots` too, calls `correct_bookings` and returns `{warnings, state}`.
+  - `planCalendar` never paired entries across dates, so a corrected date would have withdrawn each invite and sent a new one. Entries on different dates now pair by shared guests, below same-date pairings that share a guest.
+- **Site:** the Change form has the date, hours and courts pickers of Record a booking, filled from the line. New slots the latest check shows free get a "Check this." banner above the list.
+- **Ticket 06** isn't built: a box was added there for moving a corrected booking's sheet line.
+- **Tests:** 15 SQL tests in `tests/db/test_correct_bookings.py`; 4 `planCalendar` tests and 4 site tests.
+- **Deploy:** apply the migration, then deploy `api`, then the site (an old site still works with the new API, since `slots` is optional).
+- **The hand check, for the owner:** record a test booking with a player who has an email address. Change its hour and court, and check the invitation updates in place with the reply kept. Change its date and check the same. Add a second court and then drop it again.

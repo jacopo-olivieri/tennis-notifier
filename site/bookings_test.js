@@ -131,19 +131,38 @@ Deno.test("the owner's bookings merge only when the same players are on them, no
     ["Thu 12 Nov 15:00 · Court 2", "Thu 12 Nov 15:00 · Court 3"]);
 });
 
-Deno.test("changing a line starts from its players and note", () => {
-  const [line] = bookingLines([owned(7, 2, 15, [1, 2], { note: "balls" }), owned(8, 3, 15, [1, 2], { note: "balls" })]);
-  assertEquals(lineIds(line), [7, 8]);
-  assertEquals(changeForm(line), { ids: [7, 8], players: [1, 2], note: "balls" });
+Deno.test("changing a line starts from its date, hours, courts, players and note", () => {
+  const [line] = bookingLines([
+    owned(7, 2, 15, [1, 2], { note: "balls" }), owned(8, 3, 15, [1, 2], { note: "balls" }),
+    owned(9, 2, 16, [1, 2], { note: "balls" }), owned(10, 3, 16, [1, 2], { note: "balls" }),
+  ]);
+  assertEquals(lineIds(line), [7, 8, 9, 10]);
+  assertEquals(changeForm(line), { ids: [7, 8, 9, 10], date: "2026-11-12", hours: [15, 16], courts: [2, 3], players: [1, 2], note: "balls" });
 });
 
 Deno.test("a line without players or a note starts blank", () => {
-  assertEquals(changeForm(bookingLines([owned(7, 2, 15, [])])[0]), { ids: [7], players: [], note: "" });
+  assertEquals(changeForm(bookingLines([owned(7, 2, 15, [])])[0]),
+    { ids: [7], date: "2026-11-12", hours: [15], courts: [2], players: [], note: "" });
 });
 
-Deno.test("a change applies to every booking on the line, with the note trimmed", () => {
-  assertEquals(changeRequest({ ids: [7, 8], players: [2], note: "  bring balls " }), { ids: [7, 8], players: [2], note: "bring balls" });
-  assertEquals(changeRequest({ ids: [7], players: [], note: " " }), { ids: [7], players: [], note: null });
+const change = (over = {}) => ({ ids: [7, 8], date: "2026-11-12", hours: [15], courts: [3, 2], players: [2], note: "", ...over });
+
+Deno.test("a change sets every booking on the line to the chosen slots, players and trimmed note", () => {
+  assertEquals(changeRequest(change({ note: "  bring balls " }), NOW), {
+    body: { ids: [7, 8], slots: [{ court: 2, date: "2026-11-12", hour: 15 }, { court: 3, date: "2026-11-12", hour: 15 }], players: [2], note: "bring balls" },
+  });
+  assertEquals(changeRequest(change({ ids: [7], date: "2026-11-13", hours: [10, 9], courts: [1], players: [], note: " " }), NOW), {
+    body: {
+      ids: [7], slots: [{ court: 1, date: "2026-11-13", hour: 9 }, { court: 1, date: "2026-11-13", hour: 10 }], players: [], note: null,
+    },
+  });
+});
+
+Deno.test("a change needs a date, an hour and a court, and no hour that has started", () => {
+  assertEquals(changeRequest(change({ date: "" }), NOW), { error: "Choose a date." });
+  assertEquals(changeRequest(change({ hours: [] }), NOW), { error: "Choose at least one hour." });
+  assertEquals(changeRequest(change({ courts: [] }), NOW), { error: "Choose at least one court." });
+  assertEquals(changeRequest(change({ hours: [14] }), NOW), { error: "14:00 on Thu 12 Nov has already started." });
 });
 
 Deno.test("nothing is said about calendar invites once they've gone out", () => {

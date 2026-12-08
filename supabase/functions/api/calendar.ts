@@ -84,13 +84,15 @@ export async function withHashes(entries: Entry[]): Promise<Planned[]> {
   }));
 }
 
-// How well a sent entry fits a wanted one on the same date, 0 for not at all: by the
-// guests they share, so a guest's event is changed rather than withdrawn and sent again.
-// A sent entry with no guests fits any wanted one it overlaps on a court, since nobody
-// but the owner sees it change. Ties go to the closer hours, so when a shared entry
-// splits, the guest whose hours stay the same keeps their event and their reply.
+// How well a sent entry fits a wanted one, 0 for not at all: by the guests they share, so
+// a guest's event is changed rather than withdrawn and sent again. A sent entry with no
+// guests fits any wanted one on its date it overlaps on a court, since nobody but the
+// owner sees it change. Ties go to the closer hours, so when a shared entry splits, the
+// guest whose hours stay the same keeps their event and their reply. Entries on different
+// dates fit only by shared guests, and less than same-date ones sharing a guest, so a booking
+// corrected to another date takes its event along.
 function pairingScore(from: Sent, to: Planned): number {
-  if (from.date !== to.date) return 0;
+  if (from.date !== to.date) return from.guests.filter((g) => to.guests.includes(g)).length;
   const overlap = Math.max(0, Math.min(from.end_hour, to.end_hour) - Math.max(from.start_hour, to.start_hour));
   const apart = Math.max(from.end_hour, to.end_hour) - Math.min(from.start_hour, to.start_hour) - overlap;
   const closeness = 2 * overlap - apart; // above -24 whatever the hours
