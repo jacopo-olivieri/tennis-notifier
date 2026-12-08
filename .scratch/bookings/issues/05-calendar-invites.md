@@ -92,3 +92,9 @@
 - The owner reported no problems with how it shows in Outlook.
 
 The owner noted that a booking's date, hour or court can't be corrected after a typo. Calling it off and recording it again is the only way. No ticket covers this yet.
+
+**2026-12-08:** How it looks for a Gmail address, checked by the owner with a second Gmail account as a player.
+- Google's record of the event (read with a temporary owner-only readout, since removed) had the Gmail address as a guest, added in place when the owner changed the players.
+- The event appeared on that account's Google Calendar, but no invitation email arrived, not even in spam.
+- **Why:** a guest who uses Google Calendar gets the event put on their calendar, and their own settings decide whether they're also emailed (Calendar settings → their calendar → Other notifications → New events: Email or None; support.google.com/calendar/answer/37242). Guests on other providers (the LSE Microsoft 365 address) are always emailed. Nothing in Google's docs suppresses invitations from an unverified app or an app-created calendar.
+- **Nothing to change in the code.** Gmail players who want the email set New events (and Changed and Cancelled events) to Email.
