@@ -264,11 +264,12 @@ supabase_login() {
 }
 
 # set_function_secrets NAME=VALUE...: sets the api function's secrets from a temp file,
-# so no value appears in the process list.
+# so no value appears in the process list. --yes because the CLI won't change a hosted
+# project without it when it can't ask; running this wizard is the confirmation.
 set_function_secrets() {
   SECRETS_FILE=$(mktemp); trap 'rm -f "$SECRETS_FILE"' EXIT
   printf '%s\n' "$@" > "$SECRETS_FILE"
-  npx -y supabase secrets set --project-ref "$REF" --env-file "$SECRETS_FILE" >/dev/null
+  npx -y supabase secrets set --remote="$REF" --yes --env-file "$SECRETS_FILE" >/dev/null
   rm -f "$SECRETS_FILE"
   printf '  %s✓ set%s Edge Function secret(s): %s\n' "$GREEN" "$RESET" "$(printf '%s ' "${@%%=*}")"
 }
@@ -300,8 +301,8 @@ stage "Preflight"
 git check-ignore -q "$ENV_FILE" || { warn "$ENV_FILE isn't git-ignored, and this repo is public. Stopping."; exit 1; }
 command -v npx >/dev/null 2>&1 || { warn "npx (Node.js) is needed for the Supabase CLI and Deno: brew install node"; exit 1; }
 if [[ "$MODE" != check ]]; then
-  [[ -n "${GOOGLE_CLIENT_ID:-}" || "$MODE" == all ]] \
-    || { warn "No Google client saved in $ENV_FILE. Run the whole setup: scripts/google.sh"; exit 1; }
+  [[ "$MODE" == all || ( -n "${GOOGLE_CLIENT_ID:-}" && -n "${GOOGLE_CLIENT_SECRET:-}" && -n "${GOOGLE_SHEET_ID:-}" ) ]] \
+    || { warn "No Google client or sheet saved in $ENV_FILE. Run the whole setup: scripts/google.sh"; exit 1; }
 fi
 note "Supabase project $REF."
 if [[ "$MODE" != check ]] && ! keep_existing GOOGLE_ACCOUNT; then
@@ -444,14 +445,11 @@ pause
 # ── Secrets ────────────────────────────────────────────────────────────────
 stage "Supabase: the api function's Google secrets"
 supabase_login
-if [[ "$MODE" == all ]]; then
-  set_function_secrets "GOOGLE_CLIENT_ID=$GOOGLE_CLIENT_ID" "GOOGLE_CLIENT_SECRET=$GOOGLE_CLIENT_SECRET" \
-    "GOOGLE_REFRESH_TOKEN=$GOOGLE_REFRESH_TOKEN" "GOOGLE_CALENDAR_ID=$GOOGLE_CALENDAR_ID" "GOOGLE_SHEET_ID=$GOOGLE_SHEET_ID"
-else
-  set_function_secrets "GOOGLE_REFRESH_TOKEN=$GOOGLE_REFRESH_TOKEN" "GOOGLE_CALENDAR_ID=$GOOGLE_CALENDAR_ID"
-fi
+# All five every time, so a run that stopped half-way can't leave one missing.
+set_function_secrets "GOOGLE_CLIENT_ID=$GOOGLE_CLIENT_ID" "GOOGLE_CLIENT_SECRET=$GOOGLE_CLIENT_SECRET" \
+  "GOOGLE_REFRESH_TOKEN=$GOOGLE_REFRESH_TOKEN" "GOOGLE_CALENDAR_ID=$GOOGLE_CALENDAR_ID" "GOOGLE_SHEET_ID=$GOOGLE_SHEET_ID"
 # Redeploying restarts the function, so no warm instance keeps an old token.
-npx -y supabase functions deploy api --project-ref "$REF" --no-verify-jwt
+npx -y supabase functions deploy api --remote="$REF" --yes --no-verify-jwt
 note "The refresh token is held only by the Edge Function, not in $ENV_FILE."
 pause
 

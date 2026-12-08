@@ -62,3 +62,5 @@
     - The wizard's helpers (`json_get`, the Supabase login, the secrets upload) repeat `sign_in.sh` and `provision.sh`. Each wizard stands alone by design.
 
 **2026-12-08:** The owner's browser defaults to another Google account, so the console refused the project ("You need additional access"). The wizard now asks once for the Google account (saved in `.env` as `GOOGLE_ACCOUNT`). It opens every console and Calendar page with `authuser=` set to that account, and passes it to the consent page as `login_hint`. The test calendar invite goes to that address too, so the wizard no longer asks for it separately.
+
+**2026-12-08:** The first run stopped at stage 7. Supabase CLI 3.5 won't change a hosted project without asking, and the wizard hides its output, so it couldn't ask: "Nothing was changed". The wizard now passes `--yes` (and `--remote`, which replaces the deprecated `--project-ref`) to `secrets set` and `functions deploy`. Every mode now sets all five Google secrets, so a run that stopped half-way can't leave one missing. The refresh token from that run was never stored, so consent runs again.
