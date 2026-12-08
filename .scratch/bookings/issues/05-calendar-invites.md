@@ -63,3 +63,14 @@
     - The reauth instructions appear in both the SQL notice and the site banner.
     - `sync_state.target` has a single value until ticket 06 adds `sheet`.
 - **The hand check, for the owner:** record a test booking with a player whose address is a second account, ideally a non-Google one (iCloud or Outlook). Check the invitation arrives. Add an hour and check it updates in place. Call it off and check it's withdrawn. Then note here how the invitation looks for the non-Google address.
+
+**2026-12-09:** Deployed, from the agent's session.
+- **Migration:** applied to production in one transaction with `supabase db query --remote`. Production now has its 9 functions and 3 triggers, and only `service_role` may run them. It started with nothing pending and no entries, as there are no bookings yet.
+- **`SYNC_SECRET`:** a random 32-byte hex string, set as an Edge Function secret and a GitHub secret. It was never printed, and the temporary file holding it was deleted.
+- **`api`:** redeployed with `verify_jwt` off.
+- **Checked live:**
+  - `POST /sync` with a wrong secret gets 401 `signed_out`.
+  - With the right secret and nothing pending, it answers `idle`.
+  - With the mark set by hand, it answers `synced`: the Google token refreshed, the empty plan ran, and the mark cleared with no failures.
+- **Not yet live:** the scan job's retry and the Bookings tab's notice. Both need `main` pushed (the scan workflow runs from `main`, and Pages publishes it). Until then, changes still go to Google in the same request, but a failed one waits for the next booking change.
+- **Still open:** the hand check.
