@@ -4,7 +4,7 @@
 
 **Blocked by:** 08
 
-**Status:** built; not yet deployed (the new migration and the api function need deploying)
+**Status:** deployed; first used on the first real booking (ticket 11)
 
 - [x] "I've paid" creates one booking per slot in the hold, marked as made by tap, paid by the owner, each with its share of the amount charged
 - [x] The new bookings behave like recorded ones: players can be chosen, and calendar invites and sheet lines follow where those tickets are done, with the sheet's cost filled in
@@ -20,3 +20,9 @@
 - **Site**: each open hold has "I've paid"; a lapsed one also has "Dismiss" (with a confirm). A lapsed hold with no known expiry now says "The payment link has lapsed" rather than "lapsed at null".
 - **Review, 2026-12-08**: `confirm_hold` marks a booking `tap` even when the amount wasn't read, and `correct_bookings` refuses to move `tap` bookings; left as is, since the booking was made by tap. A booking confirmed after its hour has ended isn't marked dirty (`mark_dirty` skips ended bookings), so its sheet line waits for the next change.
 - **Left for ticket 12**: the scan job calling `confirm_hold` on its own. It takes an owner id, like the other owner functions.
+
+**2026-12-08, deployed** from the agent's session.
+- **Before:** production had no holds, no run under way and no `confirm_hold`.
+- **Migration:** `20261213000000_confirm_holds.sql` was applied in one transaction with `supabase db query --remote`. Only `service_role` may run `confirm_hold`, `dismiss_hold`, `open_holds` and `start_hold`, and `hold.confirmed_at` exists.
+- **`api`:** redeployed with `verify_jwt` off. Without a session, `POST /holds/:id/paid` and `DELETE /holds/:id` answer 401, and an unknown route answers 404.
+- **Site:** `main` was fast-forwarded to `bookings` and pushed. Pages published, the live `app.js` has "I've paid" and "Dismiss", and the test workflow passed.
