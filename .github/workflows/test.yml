@@ -44,5 +44,6 @@ jobs:
         with:
           deno-version: v2.x
       - run: deno check supabase/functions/api/index.ts
-      - run: deno test supabase/functions/
+      # The tests read the saved Camden pages in docs/research.
+      - run: deno test --allow-read=docs/research supabase/functions/
       - run: deno test site/

@@ -11,7 +11,7 @@ const addDays = (d, n) => {
   t.setUTCDate(t.getUTCDate() + n);
   return t.toISOString().slice(0, 10);
 };
-const weekdayOf = d => (new Date(`${d}T12:00:00Z`).getUTCDay() + 6) % 7 + 1;
+export const weekdayOf = d => (new Date(`${d}T12:00:00Z`).getUTCDay() + 6) % 7 + 1;
 export const dayLabel = d => `${WEEKDAYS[weekdayOf(d) - 1]} ${Number(d.slice(8))} ${MONTHS[Number(d.slice(5, 7)) - 1]}`;
 
 export const keyOf = w => w.weekday ? `w${w.weekday}-${w.hour}` : `d${w.date}-${w.hour}`;

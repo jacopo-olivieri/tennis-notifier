@@ -6,6 +6,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { syncCalendar } from "./calendar.ts";
 import { checkCamdenLogin } from "./camden.ts";
 import { checkGoogle, type GoogleConfig } from "./google.ts";
+import { holdCourts, holdMessage, type Slot } from "./hold.ts";
 import { syncSheet } from "./sheet.ts";
 import type { SyncOutcome } from "./sync.ts";
 import { sessionToken } from "./session_token.ts";
@@ -157,6 +158,7 @@ async function retrySync(req: Request): Promise<Response> {
 // started, been called off or can't be corrected (SQLSTATE 55000).
 // POST /bookings/call-off → {state}, or 409 likewise. Each of these sends the change to the tennis calendar and the sheet after saving it.
 // GET /google → the Google check (google.ts). GET /camden → the Camden Active login check (camden.ts).
+// POST /holds → the booking run (startHold).
 async function asOwner(req: Request, act: (ownerId: number) => Promise<unknown>): Promise<Response> {
   const memberId = await signedIn(req);
   if (memberId === null || !await rpc("member_state", { member_id: memberId })) {
@@ -238,16 +240,71 @@ async function googleCheck(ownerId: number): Promise<unknown> {
   return checkGoogle(config, players.map((p) => p.name));
 }
 
-// The owner's check that Camden Active answers this host and lets the owner log in.
-// list_players refuses anyone else. The credentials are set by scripts/camden.sh.
-async function camdenCheck(ownerId: number): Promise<unknown> {
-  await rpc("list_players", { owner_id: ownerId });
+// The owner's Camden Active login, set by scripts/camden.sh; null until then.
+function camdenCredentials(): { username: string; password: string } | null {
   const username = Deno.env.get("CAMDEN_USERNAME") ?? "";
   const password = Deno.env.get("CAMDEN_PASSWORD") ?? "";
-  if (!username || !password) {
-    return { error: "not_set_up", message: "Camden Active isn't set up yet: run scripts/camden.sh." };
+  return username && password ? { username, password } : null;
+}
+const CAMDEN_NOT_SET_UP = "Camden Active isn't set up yet: run scripts/camden.sh.";
+
+// The owner's check that Camden Active answers this host and lets the owner log in.
+// list_players refuses anyone else.
+async function camdenCheck(ownerId: number): Promise<unknown> {
+  await rpc("list_players", { owner_id: ownerId });
+  const credentials = camdenCredentials();
+  return credentials ? checkCamdenLogin(credentials) : { error: "not_set_up", message: CAMDEN_NOT_SET_UP };
+}
+
+const isSlot = (s: unknown): s is Slot => {
+  const { court, date, hour } = (s ?? {}) as Record<string, unknown>;
+  return Number.isInteger(court) && typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isInteger(hour);
+};
+
+// The booking run (hold.ts): logs in to Camden Active as the owner, puts the courts in the
+// basket and proceeds to payment. The body is {slots: [{court, date, hour}]}. start_hold
+// refuses anyone but the owner, a run while another is under way, and a court that has
+// started, is booked or is already held (409). A run that stopped answers 409 with why.
+// Otherwise the hold is saved, the owner gets its payment link by Telegram, and the
+// reply is {pay_url, hold, missing, telegram: "sent" | "failed", state}, for the site to
+// go to pay_url; hold is null if saving it failed, when the link still goes out. Nothing here enters payment details: the owner pays on that page.
+async function startHold(req: Request, ownerId: number): Promise<unknown> {
+  const body = await req.json().catch(() => null);
+  const slots = Array.isArray(body?.slots) && body.slots.every(isSlot) ? body.slots as Slot[] : null;
+  await rpc("start_hold", { owner_id: ownerId, slots });
+  let result;
+  try {
+    const credentials = camdenCredentials();
+    result = credentials ? await holdCourts(credentials, slots!) : { ok: false as const, message: CAMDEN_NOT_SET_UP };
+  } catch (e) {
+    await rpc("end_hold_run", { owner_id: ownerId });
+    throw e;
   }
-  return checkCamdenLogin({ username, password });
+  if (!result.ok) {
+    await rpc("end_hold_run", { owner_id: ownerId });
+    return json({ error: "run_stopped", message: result.message }, 409);
+  }
+  // Camden has made the payment link, so the owner gets it even if saving the hold fails.
+  let hold = null;
+  let chatId: number | null = null;
+  try {
+    const saved = await rpc("create_hold", {
+      owner_id: ownerId, slots: result.slots, pay_url: result.payUrl, camden_ref: result.camdenRef,
+      amount: result.amount, expires_at: result.expiresAt,
+    }) as { hold: unknown; chat_id: number };
+    ({ hold } = saved);
+    chatId = saved.chat_id;
+  } catch (e) {
+    console.error(e);
+    await rpc("end_hold_run", { owner_id: ownerId }).catch(console.error);
+    chatId = (await db.from("member").select("telegram_id").eq("id", ownerId).single()).data?.telegram_id ?? null;
+  }
+  const sent = chatId === null ? null : await sendMessage(BOT_TOKEN, chatId, holdMessage(result));
+  if (sent?.status !== 200) console.error(`hold message: ${sent?.status} ${sent?.error}`);
+  return {
+    pay_url: result.payUrl, hold, missing: result.missing, telegram: sent?.status === 200 ? "sent" : "failed",
+    state: await rpc("member_state", { member_id: ownerId }),
+  };
 }
 
 function ownerRoute(req: Request, route: string): Promise<Response> | null {
@@ -260,6 +317,7 @@ function ownerRoute(req: Request, route: string): Promise<Response> | null {
   if (route === "POST /invites") return asOwner(req, (ownerId) => rpc("create_invite", { owner_id: ownerId }));
   if (route === "GET /google") return asOwner(req, googleCheck);
   if (route === "GET /camden") return asOwner(req, camdenCheck);
+  if (route === "POST /holds") return asOwner(req, (ownerId) => startHold(req, ownerId));
   if (route === "GET /players") return asOwner(req, (ownerId) => rpc("list_players", { owner_id: ownerId }));
   if (route === "POST /players") return asOwner(req, (ownerId) => savePlayer(req, ownerId, null));
   if (route === "POST /bookings") return asOwner(req, (ownerId) => recordBookings(req, ownerId));

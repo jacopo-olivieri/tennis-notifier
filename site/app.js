@@ -1,7 +1,8 @@
 // Court Watch: signing in with Telegram, then the member's watched hours: a week grid for
 // weekly ones and a calendar for single dates. Every member gets a Bookings tab listing
-// upcoming bookings; the owner's also holds the record-a-booking form, the player list and,
-// on each line, Change and Call off. The owner also gets a Members tab for invite links
+// upcoming bookings; the owner's also holds the free courts in their watched hours with a
+// Book button each, their open holds, the record-a-booking form, the player list and, on
+// each line, Change and Call off. The owner also gets a Members tab for invite links
 // and the member list. The session token lives in localStorage for its 30 days; everything else
 // comes from the Edge Function. What the grid, calendar and panel show is worked out in
 // watches.js; invite links in invites.js; bookings and the player form in bookings.js.
@@ -12,7 +13,8 @@ import {
 } from "./watches.js";
 import { inviteLink, inviteToken, memberLine, withoutInvite } from "./invites.js";
 import {
-  bookingLines, bookingRequest, calendarNotice, changeForm, changeRequest, freeWarning, lineIds, playerForm, sheetNotices,
+  bookingLines, bookingRequest, calendarNotice, changeForm, changeRequest, freeToBook, freeWarning, holdLines, holdRequest,
+  lineIds, playerForm, sheetNotices,
 } from "./bookings.js";
 
 const SESSION_KEY = "court-watch-session";
@@ -39,6 +41,7 @@ const S = {
   bookingWarning: "", // after recording slots the latest check shows free: what to double-check
   change: null, // the line being changed: changeForm (bookings.js) plus newName, newEmail
   changeWarning: "", // after a change moved a line to slots the latest check shows free
+  holding: "", // while a Book press's run works: what the page says (holdRequest)
 };
 
 const BALL = `<svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><circle cx="15" cy="15" r="14" fill="var(--acc)"/><path d="M5 6.5c5 3 6.5 12 0 17M25 6.5c-5 3-6.5 12 0 17" fill="none" stroke="var(--acc-fg)" stroke-width="1.6" stroke-linecap="round"/></svg>`;
@@ -316,6 +319,22 @@ async function callOff(ids, label) {
   if (res) show("member", { state: res.body.state, change: S.change?.ids.some(id => ids.includes(id)) ? null : S.change, changeWarning: "", note: "Called off." });
 }
 
+// Book on a free court: the server logs in to Camden Active, puts the court in the basket
+// and proceeds to payment, which takes up to a minute. Then this tab goes to Camden's
+// payment page, where the owner pays; the same link comes by Telegram. A run that stopped,
+// or a court that can't be held, is a 409 with the server's words.
+async function bookCourt(date, hour, court) {
+  if (S.busy) return;
+  const { body, waiting } = holdRequest({ date, hour }, court);
+  S.holding = waiting;
+  const res = await bookingCall("POST", "/holds", body,
+    "Holding the court failed. If a payment link arrives on Telegram, the court is held; otherwise try again.");
+  S.holding = "";
+  if (!res) return render();
+  show("member", { state: res.body.state, note: "Going to Camden Active's payment page…" });
+  location.assign(res.body.pay_url);
+}
+
 async function copyLink() {
   try {
     await navigator.clipboard.writeText(S.newInvite.link);
@@ -480,6 +499,29 @@ function bookingsCard() {
     lines.length ? `<div class="rows">${lines.map(row).join("")}</div>` : `<p class="empty">No bookings yet.</p>`}</div>`;
 }
 
+// The owner's open holds: courts in their Camden basket waiting for payment, each with
+// its payment link, which also came by Telegram.
+function holdsCard() {
+  const lines = holdLines(S.state.holds ?? []);
+  if (!lines.length) return "";
+  const row = h => `<div class="booking"><b>${esc(h.label)}</b><span class="muted">${esc(h.status)}</span>
+    <span class="row-r"><a class="btn ${h.expired ? "ghost" : "primary"}" href="${esc(h.pay_url)}">Pay on Camden Active ↗</a></span></div>`;
+  return `<div class="card"><h2>Waiting for payment</h2><p class="sub">Held in your Camden Active basket. Pay on Camden's page; the system never pays.</p>
+    <div class="rows">${lines.map(row).join("")}</div></div>`;
+}
+
+// The owner's free courts in their watched hours over the booking window, soonest first,
+// each court with a Book button. Only the owner sees this card.
+function freeCard() {
+  const free = freeToBook(S.state.availability, S.state.watches, S.state.bookings, S.state.holds ?? [], londonNow());
+  const disabled = S.busy ? "disabled" : "";
+  const row = f => `<div class="booking"><b>${esc(f.label)}</b><span class="row-r">${f.courts.map(c =>
+    `<button class="btn" data-act="book" data-date="${f.date}" data-hour="${f.hour}" data-court="${c}" ${disabled}>Book Court ${c}</button>`).join("")}</span></div>`;
+  return `<div class="card"><h2>Free in your watched hours</h2>${
+    S.holding ? `<p class="sub" role="status"><b>${esc(S.holding)}</b></p>` : ""}${
+    free.length ? `<div class="rows">${free.map(row).join("")}</div>` : `<p class="empty">Nothing free in your watched hours right now.</p>`}</div>`;
+}
+
 // The owner's form for a booking made by hand on Camden Active: a date, then any hours,
 // courts and players, who paid and a note. Every chosen court at every chosen hour is a booking.
 function recordCard() {
@@ -603,7 +645,7 @@ function member() {
       : S.tab === "dates"
       ? `<div class="layout"><div>${datesCard()}</div><div class="side">${dayCard()}${watchesCard()}</div></div>`
       : S.tab === "bookings"
-      ? `<div class="layout"><div>${m.is_owner ? recordCard() : ""}${bookingsCard()}</div><div class="side">${m.is_owner ? playersCard() : ""}</div></div>`
+      ? `<div class="layout"><div>${m.is_owner ? holdsCard() + freeCard() + recordCard() : ""}${bookingsCard()}</div><div class="side">${m.is_owner ? playersCard() : ""}</div></div>`
       : `<div class="layout"><div>${membersCard()}</div><div class="side">${invitesCard()}</div></div>`}
     ${footer()}</div>${bottomBar()}`;
 }
@@ -722,6 +764,7 @@ document.addEventListener("click", e => {
   }
   if (act === "close-change") { S.change = null; return render(); }
   if (act === "retry-sync") return retrySync();
+  if (act === "book") return bookCourt(target.dataset.date, Number(target.dataset.hour), Number(target.dataset.court));
   if (act === "call-off") return callOff(target.dataset.ids.split(",").map(Number), target.dataset.label);
   if (S.menu && !e.target.closest(".menu-pop")) { S.menu = false; render(); }
 });

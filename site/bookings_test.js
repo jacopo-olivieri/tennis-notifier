@@ -1,6 +1,7 @@
 import { assertEquals } from "jsr:@std/assert@1";
 import {
-  bookingLines, bookingRequest, calendarNotice, changeForm, changeRequest, freeWarning, lineIds, playerForm, sheetNotices,
+  bookingLines, bookingRequest, calendarNotice, changeForm, changeRequest, freeToBook, freeWarning, holdLines, holdRequest, lineIds,
+  playerForm, sheetNotices,
 } from "./bookings.js";
 
 Deno.test("a player form becomes a trimmed name and address", () => {
@@ -205,4 +206,59 @@ Deno.test("each sheet warning is a banner of its own", () => {
     { banner: true, text: "Cy has no column in the sheet." },
     { banner: true, text: "Set the date column's type." },
   ]);
+});
+
+// --- free in the owner's watched hours ---------------------------------------------
+
+// Thu 15 Oct and Thu 22 Oct 2026; Fri 16 Oct.
+const free = (date, hour, free_courts) => ({ date, hour, free_courts, status: free_courts.length ? "free" : "booked" });
+const WED_9AM = { date: "2026-10-14", hour: 9 };
+
+Deno.test("free courts in watched hours, weekly and single-date, soonest first", () => {
+  const availability = [
+    free("2026-10-22", 15, [2]),
+    free("2026-10-15", 15, [1, 3]),
+    free("2026-10-15", 16, [2]), // not watched
+    free("2026-10-16", 9, [3]),
+    free("2026-10-16", 10, []), // watched, nothing free
+  ];
+  const watches = [{ weekday: 4, hour: 15 }, { date: "2026-10-16", hour: 9 }, { date: "2026-10-16", hour: 10 }];
+
+  assertEquals(freeToBook(availability, watches, [], [], WED_9AM), [
+    { date: "2026-10-15", hour: 15, label: "Thu 15 Oct 15:00", courts: [1, 3] },
+    { date: "2026-10-16", hour: 9, label: "Fri 16 Oct 09:00", courts: [3] },
+    { date: "2026-10-22", hour: 15, label: "Thu 22 Oct 15:00", courts: [2] },
+  ]);
+});
+
+Deno.test("courts the group has booked or holds aren't offered, nor hours that have started", () => {
+  const availability = [free("2026-10-14", 9, [1]), free("2026-10-15", 15, [1, 2, 3])];
+  const watches = [{ weekday: 3, hour: 9 }, { weekday: 4, hour: 15 }];
+  const bookings = [{ court: 1, date: "2026-10-15", hour: 15 }];
+  const holds = [{ slots: [{ court: 3, date: "2026-10-15", hour: 15 }] }];
+
+  assertEquals(freeToBook(availability, watches, bookings, holds, WED_9AM).map(f => [f.label, f.courts]), [
+    ["Thu 15 Oct 15:00", [2]],
+  ]);
+});
+
+Deno.test("a Book press asks for one court and says the wait is normal", () => {
+  assertEquals(holdRequest({ date: "2026-10-15", hour: 15 }, 2), {
+    body: { slots: [{ court: 2, date: "2026-10-15", hour: 15 }] },
+    waiting: "Holding Court 2 at 15:00 on Thu 15 Oct… Camden Active is slow, so this takes up to a minute. Keep this page open.",
+  });
+});
+
+Deno.test("an open hold shows its courts, when to pay by and its link; a lapsed one says so", () => {
+  const hold = {
+    id: 7, pay_url: "https://pay.camden.heycentric.io/p?data=e30", amount: 14.3, expires_at: "2026-10-14T09:30:00", expired: false,
+    slots: [{ court: 1, date: "2026-10-15", hour: 15 }],
+  };
+
+  assertEquals(holdLines([hold]), [{
+    id: 7, label: "Thu 15 Oct 15:00 · Court 1", pay_url: hold.pay_url,
+    status: "£14.30 · pay by 09:30 on Wed 14 Oct", expired: false,
+  }]);
+  assertEquals(holdLines([{ ...hold, expired: true, amount: null }])[0].status, "The payment link lapsed at 09:30 on Wed 14 Oct");
+  assertEquals(holdLines([{ ...hold, expires_at: null }])[0].status, "£14.30");
 });

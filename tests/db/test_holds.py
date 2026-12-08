@@ -1,0 +1,165 @@
+"""Holds: a court the booking run put in the owner's Camden basket and took to payment."""
+
+from datetime import date
+from decimal import Decimal
+
+import psycopg
+import pytest
+
+from tests.db.test_bookings import record, slot
+from tests.db.test_cancellation_alerts import member
+from tests.db.test_invites_and_members import FRIEND, OWNER, owner
+
+THU_15_OCT = date(2026, 10, 15)
+PAY_URL = "https://pay.camden.heycentric.io/portal-1?data=e30&signature=sig"
+
+
+def start(db, owner_id, slots):
+    return db.call("start_hold", owner_id, list(slots))
+
+
+def create(db, owner_id, slots, pay_url=PAY_URL, camden_ref="98765", amount=Decimal("14.30"),
+           expires_at="2026-10-14T08:30:00Z"):
+    return db.call("create_hold", owner_id, list(slots), pay_url, camden_ref, amount, expires_at)
+
+
+def holds(db, member_id):
+    return db.call("member_state", member_id).get("holds")
+
+
+def test_a_saved_hold_is_shown_to_the_owner_with_its_link_and_expiry(db):
+    o = owner(db)
+    start(db, o, [slot(1, THU_15_OCT, 15)])
+
+    saved = create(db, o, [slot(1, THU_15_OCT, 15)])
+
+    hold = {
+        "id": saved["hold"]["id"], "pay_url": PAY_URL, "amount": 14.30,
+        # 08:30 UTC is 09:30 in London in October.
+        "expires_at": "2026-10-14T09:30:00", "expired": False,
+        "slots": [{"court": 1, "date": "2026-10-15", "hour": 15}],
+    }
+    assert saved == {"hold": hold, "chat_id": OWNER}
+    assert holds(db, o) == [hold]
+
+
+def test_members_never_receive_holds(db):
+    o = owner(db)
+    friend = member(db, FRIEND, "Friend")
+    start(db, o, [slot(1, THU_15_OCT, 15)])
+    create(db, o, [slot(1, THU_15_OCT, 15)])
+
+    assert holds(db, friend) is None
+
+
+def test_a_hold_past_its_expiry_stays_listed_as_expired_until_its_hour_starts(db):
+    o = owner(db)
+    start(db, o, [slot(1, THU_15_OCT, 15)])
+    create(db, o, [slot(1, THU_15_OCT, 15)])
+
+    db.at("2026-10-15 14:59")
+    assert [h["expired"] for h in holds(db, o)] == [True]
+
+    db.at("2026-10-15 15:00")
+    assert holds(db, o) == []
+
+
+def test_a_hold_without_an_amount_expiry_or_booking_number_is_still_saved(db):
+    o = owner(db)
+    start(db, o, [slot(1, THU_15_OCT, 15)])
+
+    saved = create(db, o, [slot(1, THU_15_OCT, 15)], camden_ref=None, amount=None, expires_at=None)
+
+    assert (saved["hold"]["amount"], saved["hold"]["expires_at"], saved["hold"]["expired"]) == (None, None, False)
+
+
+# --- who may, and one run at a time ---------------------------------------------
+
+
+def test_only_the_owner_can_start_or_save_a_hold(db):
+    owner(db)
+    friend = member(db, FRIEND, "Friend")
+
+    with pytest.raises(psycopg.errors.InsufficientPrivilege), db.conn.transaction():
+        start(db, friend, [slot(1, THU_15_OCT, 15)])
+    with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        create(db, friend, [slot(1, THU_15_OCT, 15)])
+
+
+def test_a_second_run_is_refused_while_one_is_under_way(db):
+    o = owner(db)
+    start(db, o, [slot(1, THU_15_OCT, 15)])
+
+    with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState, match="already holding a court"):
+        start(db, o, [slot(2, THU_15_OCT, 15)])
+
+
+def test_a_run_may_start_once_the_last_one_saved_its_hold_or_ended(db):
+    o = owner(db)
+    start(db, o, [slot(1, THU_15_OCT, 15)])
+    create(db, o, [slot(1, THU_15_OCT, 15)])
+    start(db, o, [slot(2, THU_15_OCT, 15)])
+    db.call("end_hold_run", o)
+
+    start(db, o, [slot(3, THU_15_OCT, 15)])
+
+
+def test_a_run_that_never_reported_back_stops_blocking_after_five_minutes(db):
+    o = owner(db)
+    start(db, o, [slot(1, THU_15_OCT, 15)])
+
+    db.at("2026-10-14 09:05")
+    start(db, o, [slot(2, THU_15_OCT, 15)])
+
+
+def test_ending_a_run_is_for_the_owner_only(db):
+    o = owner(db)
+    friend = member(db, FRIEND, "Friend")
+    start(db, o, [slot(1, THU_15_OCT, 15)])
+
+    with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        db.call("end_hold_run", friend)
+
+
+# --- what can be held ------------------------------------------------------------
+
+
+@pytest.mark.parametrize("taken, message", [
+    ("started", "Court 1 at 08:00 on Wed 14 Oct has already started."),
+    ("booked", "Court 1 at 15:00 on Thu 15 Oct is already booked."),
+    ("held", "Court 1 at 15:00 on Thu 15 Oct is already held for you."),
+])
+def test_a_court_that_has_started_is_booked_or_is_held_is_refused(db, taken, message):
+    o = owner(db)
+    wanted = slot(1, date(2026, 10, 14), 8) if taken == "started" else slot(1, THU_15_OCT, 15)
+    if taken == "booked":
+        record(db, o, [wanted])
+    if taken == "held":
+        start(db, o, [wanted])
+        create(db, o, [wanted])
+
+    with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState, match=message), db.conn.transaction():
+        start(db, o, [wanted])
+
+    start(db, o, [slot(2, THU_15_OCT, 15)])  # the refusal left no run under way
+
+
+def test_a_run_needs_a_court(db):
+    o = owner(db)
+
+    with pytest.raises(psycopg.errors.InvalidParameterValue):
+        start(db, o, [])
+
+
+def test_housekeeping_clears_a_hold_once_its_hours_have_passed(db):
+    o = owner(db)
+    start(db, o, [slot(1, THU_15_OCT, 15)])
+    create(db, o, [slot(1, THU_15_OCT, 15)])
+
+    db.at("2026-10-15 15:59")
+    db.call("housekeep")
+    assert db.one("select count(*) from hold") == 1
+
+    db.at("2026-10-15 16:00")
+    db.call("housekeep")
+    assert db.one("select count(*) from hold") == 0

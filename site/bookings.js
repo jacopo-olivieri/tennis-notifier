@@ -1,7 +1,7 @@
 // The Bookings tab: pure helpers, so `deno test` covers them. The owner's player list
 // lives here; the server refuses the same bad names and addresses (players migration).
 
-import { dayLabel, hh } from "./watches.js";
+import { dayLabel, hh, weekdayOf } from "./watches.js";
 
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
@@ -130,4 +130,49 @@ export function sheetNotices(sheet) {
     notices.push({ banner: false, text: "Sheet lines: not written yet. They're retried automatically." });
   }
   return [...notices, ...(sheet?.warnings ?? []).map(text => ({ banner: true, text }))];
+}
+
+// --- tap-to-book: the owner's free courts, the Book press and holds ---------------------
+
+const sameSlot = (a, b) => a.court === b.court && a.date === b.date && a.hour === b.hour;
+
+// The courts free in the owner's watched hours (weekly {weekday, hour} or single-date
+// {date, hour}), soonest first, from the state's availability, which covers the booking
+// window. Courts the group has booked or holds are left out, and hours that have started
+// by `now` ({date, hour} in London). Each is {date, hour, label, courts}.
+export function freeToBook(availability, watches, bookings, holds, now) {
+  const watched = a => watches.some(w => w.hour === a.hour && (w.date ? w.date === a.date : w.weekday === weekdayOf(a.date)));
+  const taken = [...bookings, ...holds.flatMap(h => h.slots)];
+  return availability
+    .filter(a => (a.date > now.date || (a.date === now.date && a.hour > now.hour)) && watched(a))
+    .map(a => ({
+      date: a.date, hour: a.hour, label: `${dayLabel(a.date)} ${hh(a.hour)}`,
+      courts: a.free_courts.filter(court => !taken.some(t => sameSlot(t, { court, date: a.date, hour: a.hour }))),
+    }))
+    .filter(f => f.courts.length)
+    .sort((a, b) => a.date.localeCompare(b.date) || a.hour - b.hour);
+}
+
+// A Book press on one court of a free hour: the body of POST /holds, and what the page
+// says while the run works (Camden takes about 7 seconds a page).
+export function holdRequest({ date, hour }, court) {
+  return {
+    body: { slots: [{ court, date, hour }] },
+    waiting: `Holding Court ${court} at ${hh(hour)} on ${dayLabel(date)}… Camden Active is slow, so this takes up to a minute. Keep this page open.`,
+  };
+}
+
+// The owner's open holds (open_holds) as lines: {id, label, pay_url, status, expired}.
+// A hold past its expiry stays until its hour starts, since the owner may have paid in time.
+export function holdLines(holds) {
+  return holds.map(h => {
+    const first = h.slots[0];
+    const courts = h.slots.map(s => s.court);
+    const where = courts.length > 1 ? `Courts ${courts.join(" & ")}` : `Court ${courts[0]}`;
+    const when = h.expires_at && `${h.expires_at.slice(11, 16)} on ${dayLabel(h.expires_at.slice(0, 10))}`;
+    const amount = h.amount == null ? "" : `£${Number(h.amount).toFixed(2)}`;
+    const status = h.expired ? `The payment link lapsed at ${when}`
+      : [amount, when && `pay by ${when}`].filter(Boolean).join(" · ");
+    return { id: h.id, label: `${dayLabel(first.date)} ${hh(first.hour)} · ${where}`, pay_url: h.pay_url, status, expired: h.expired };
+  });
 }

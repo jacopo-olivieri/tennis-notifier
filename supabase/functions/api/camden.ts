@@ -3,15 +3,15 @@
 
 export type CamdenCredentials = { username: string; password: string };
 
-const ORIGIN = "https://camdenactive.camden.gov.uk";
+export const ORIGIN = "https://camdenactive.camden.gov.uk";
 // Court 1's page, which the booking run opens before putting a slot in the basket.
 const COURT_PAGE = `${ORIGIN}/courses/detail/171/lincoln-s-inn-fields-tennis-court-1/`;
-const LOGIN = `${ORIGIN}/api/security/login/`;
+export const LOGIN = `${ORIGIN}/api/security/login/`;
 // The scanner's browser User-Agent (notifier/scraper.py), which Camden has always answered.
-const UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0 Safari/537.36";
-const PAUSE_MS = 2000;
+export const UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0 Safari/537.36";
+export const PAUSE_MS = 2000;
 // Camden takes about 7 seconds a page; this is well past that.
-const TIMEOUT_MS = 30_000;
+export const TIMEOUT_MS = 30_000;
 
 // How Camden answered one request.
 export type Answer = {
@@ -91,7 +91,7 @@ function loginAnswer(res: Response, body: string): Answer {
 
 // Cloudflare marks a challenge with this header, and titles its interstitial "Just a moment...".
 // Its challenge script alone is no sign: Camden's normal pages load it for passive bot scoring.
-function challenged(res: Response, body: string): boolean {
+export function challenged(res: Response, body: string): boolean {
   return res.headers.get("cf-mitigated") === "challenge" || /<title>\s*Just a moment/i.test(body);
 }
 
@@ -109,6 +109,6 @@ function refusedPage(res: Response, body: string): Answer {
   return { outcome: "refused", status: res.status, detail: title(body) || `HTTP ${res.status}` };
 }
 
-function title(html: string): string {
+export function title(html: string): string {
   return html.match(/<title>([\s\S]*?)<\/title>/i)?.[1].replace(/\s+/g, " ").trim() ?? "";
 }
