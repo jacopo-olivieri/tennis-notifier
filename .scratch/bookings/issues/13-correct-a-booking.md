@@ -29,6 +29,7 @@
   - `set_booking_players` stays, but the API no longer calls it.
 - **Edge Function:** `PATCH /bookings` takes `slots` too, calls `correct_bookings` and returns `{warnings, state}`.
   - `planCalendar` never paired entries across dates, so a corrected date would have withdrawn each calendar invite and sent a new one. Entries on different dates now pair by shared guests, below same-date pairings that share a guest.
+    - **Decided by the owner (2026-12-08):** keep this. The known cost: if a run sends several changes at once (a retry after Google failed), calling off one date and recording another with the same player becomes one moved calendar invite, and the old reply carries over. Tying each calendar invite to its bookings would remove that, but it's a bigger change and not planned.
 - **Site:** the Change form has the date, hours and courts pickers of Record a booking, filled from the line. New slots the latest check shows free get a "Check this." banner above the list.
 - **Ticket 06** isn't built: a box was added there for moving a corrected booking's sheet line.
 - **Tests:** 16 SQL tests in `tests/db/test_correct_bookings.py`; 4 `planCalendar` tests and 4 site tests.
