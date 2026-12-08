@@ -15,7 +15,7 @@ import { bookingLines, bookingRequest, freeWarning, playerForm } from "./booking
 const SESSION_KEY = "court-watch-session";
 const blankPlayer = () => ({ name: "", email: "" });
 // paid_by is the select's value: "" for the owner, else a player id.
-const blankRecord = () => ({ date: "", hours: [], courts: [], players: [], paid_by: "", note: "" });
+const blankBooking = () => ({ date: "", hours: [], courts: [], players: [], paid_by: "", note: "" });
 const UNREACHABLE = "Couldn't reach the server. Try again in a minute.";
 const WEEKDAY_PLURALS = ["Mondays", "Tuesdays", "Wednesdays", "Thursdays", "Fridays", "Saturdays", "Sundays"];
 const S = {
@@ -31,8 +31,8 @@ const S = {
   players: null, // the owner's player list from GET /players: [{id, name, email}]
   newPlayer: blankPlayer(), // the add form as typed, kept across re-renders
   editing: null, // the player being edited: {id, name, email} as typed
-  rec: blankRecord(), // the owner's record-a-booking form as chosen
-  recWarning: "", // after recording slots the latest check shows free: what to double-check
+  newBooking: blankBooking(), // the owner's record-a-booking form as chosen
+  bookingWarning: "", // after recording slots the latest check shows free: what to double-check
 };
 
 const BALL = `<svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><circle cx="15" cy="15" r="14" fill="var(--acc)"/><path d="M5 6.5c5 3 6.5 12 0 17M25 6.5c-5 3-6.5 12 0 17" fill="none" stroke="var(--acc-fg)" stroke-width="1.6" stroke-linecap="round"/></svg>`;
@@ -150,7 +150,7 @@ function logOut() {
   session.set(null);
   show("signedout", {
     state: null, saved: new Set(), draft: new Set(), focus: null, tab: "weekly", date: null, hourFocus: null, note: "", team: null, newInvite: null,
-    players: null, newPlayer: blankPlayer(), editing: null, rec: blankRecord(), recWarning: "",
+    players: null, newPlayer: blankPlayer(), editing: null, newBooking: blankBooking(), bookingWarning: "",
   });
 }
 
@@ -237,10 +237,10 @@ function deletePlayer(id) {
 // a warning kept on the form until the next recording.
 async function recordBooking() {
   if (S.busy) return;
-  const { rec } = S;
-  const checked = bookingRequest({ ...rec, paid_by: rec.paid_by ? Number(rec.paid_by) : null }, londonNow());
+  const { newBooking } = S;
+  const checked = bookingRequest({ ...newBooking, paid_by: newBooking.paid_by ? Number(newBooking.paid_by) : null }, londonNow());
   if (checked.error) return show("member", { error: checked.error });
-  Object.assign(S, { busy: true, error: "", recWarning: "" });
+  Object.assign(S, { busy: true, error: "", bookingWarning: "" });
   render();
   try {
     const res = await api("POST", "/bookings", checked.body);
@@ -248,7 +248,7 @@ async function recordBooking() {
     if (res.status === 409) return show("member", { error: res.body.message });
     if (res.status !== 200) return show("member", { error: "Couldn't record that booking. Try again." });
     const warning = freeWarning(res.body.warnings);
-    show("member", { state: res.body.state, rec: blankRecord(), recWarning: warning, note: warning ? "" : "Booking recorded." });
+    show("member", { state: res.body.state, newBooking: blankBooking(), bookingWarning: warning, note: warning ? "" : "Booking recorded." });
   } catch {
     show("member", { error: UNREACHABLE });
   }
@@ -357,7 +357,7 @@ function invitesCard() {
     ${invites.length ? `<div class="sec">Not used yet</div><div class="rows">${invites.map(row).join("")}</div>` : ""}</div>`;
 }
 
-// Every member's list, merged into games (bookings.js). The owner also sees who paid.
+// Every member's list, merged into lines (bookings.js). The owner also sees who paid.
 function bookingsCard() {
   const owner = S.state.member.is_owner;
   const players = l => l.players.length ? esc(l.players.join(", ")) : "No players yet";
@@ -371,25 +371,25 @@ function bookingsCard() {
 // The owner's form for a booking made by hand on Camden Active: a date, then any hours,
 // courts and players, who paid and a note. Every chosen court at every chosen hour is a booking.
 function recordCard() {
-  const { rec } = S;
+  const { newBooking } = S;
   const today = londonNow().date;
   const disabled = S.busy ? "disabled" : "";
-  const pick = (list, value, text) => `<button type="button" class="pick ${rec[list].includes(value) ? "on" : ""}" data-act="rec-pick"
-    data-list="${list}" data-value="${value}" aria-pressed="${rec[list].includes(value)}" ${disabled}>${text}</button>`;
+  const pick = (list, value, text) => `<button type="button" class="pick ${newBooking[list].includes(value) ? "on" : ""}" data-act="booking-pick"
+    data-list="${list}" data-value="${value}" aria-pressed="${newBooking[list].includes(value)}" ${disabled}>${text}</button>`;
   const players = !S.players ? `<p class="empty">Loading…</p>`
     : S.players.length ? S.players.map(p => pick("players", p.id, esc(p.name))).join("")
     : `<p class="empty">No players yet: add them under Players. You can record now and choose players later.</p>`;
-  const payer = id => `<option value="${id}" ${String(rec.paid_by) === String(id) ? "selected" : ""}>`;
+  const payer = id => `<option value="${id}" ${String(newBooking.paid_by) === String(id) ? "selected" : ""}>`;
   return `<div class="card"><h2>Record a booking</h2><p class="sub">For courts you've booked and paid for on Camden Active.</p>
     <form class="recform" data-form="record">
-      <label>Date <input type="date" data-field="rec.date" value="${esc(rec.date)}" min="${today}" max="${esc(S.state.window_end)}" ${disabled}></label>
+      <label>Date <input type="date" data-field="newBooking.date" value="${esc(newBooking.date)}" min="${today}" max="${esc(S.state.window_end)}" ${disabled}></label>
       <div class="sec">Hours</div><div class="picks">${gridHours(S.state.availability, []).map(h => pick("hours", h, hh(h))).join("")}</div>
       <div class="sec">Courts</div><div class="picks">${[1, 2, 3].map(c => pick("courts", c, `Court ${c}`)).join("")}</div>
       <div class="sec">Players</div><div class="picks">${players}</div>
-      <label>Paid by <select data-field="rec.paid_by" ${disabled}>${payer("")}Me</option>${
+      <label>Paid by <select data-field="newBooking.paid_by" ${disabled}>${payer("")}Me</option>${
         (S.players ?? []).map(p => `${payer(p.id)}${esc(p.name)}</option>`).join("")}</select></label>
-      <label>Note <input data-field="rec.note" value="${esc(rec.note)}" placeholder="Optional, e.g. bring balls" autocomplete="off" ${disabled}></label>
-      ${S.recWarning ? `<div class="banner" role="alert"><b>Check this.</b> ${esc(S.recWarning)}</div>` : ""}
+      <label>Note <input data-field="newBooking.note" value="${esc(newBooking.note)}" placeholder="Optional, e.g. bring balls" autocomplete="off" ${disabled}></label>
+      ${S.bookingWarning ? `<div class="banner" role="alert"><b>Check this.</b> ${esc(S.bookingWarning)}</div>` : ""}
       <button class="btn primary" ${disabled}>${S.busy ? "Recording…" : "Record"}</button>
     </form></div>`;
 }
@@ -604,10 +604,10 @@ document.addEventListener("click", e => {
   }
   if (act === "cancel-edit") { S.editing = null; return render(); }
   if (act === "delete-player") return deletePlayer(Number(target.dataset.id));
-  if (act === "rec-pick") {
+  if (act === "booking-pick") {
     const { list, value } = target.dataset;
-    const chosen = S.rec[list], v = Number(value);
-    S.rec[list] = chosen.includes(v) ? chosen.filter(x => x !== v) : [...chosen, v];
+    const chosen = S.newBooking[list], v = Number(value);
+    S.newBooking[list] = chosen.includes(v) ? chosen.filter(x => x !== v) : [...chosen, v];
     return render();
   }
   if (S.menu && !e.target.closest(".menu-pop")) { S.menu = false; render(); }

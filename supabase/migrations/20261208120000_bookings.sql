@@ -75,15 +75,20 @@ begin
       using errcode = 'object_not_in_prerequisite_state';
   end if;
 
-  with made as (
-    insert into booking (court, date, hour, paid_by, note, source)
-    select c.court, c.date, c.hour, record_bookings.paid_by, nullif(btrim(record_bookings.note), ''), 'hand'
-    from slots_of(slots) c
-    returning id
-  )
-  insert into booking_player (booking_id, player_id)
-  select m.id, p.id::bigint
-  from made m cross join (select distinct value::text as id from jsonb_array_elements_text(coalesce(players, '[]'))) p;
+  begin
+    with made as (
+      insert into booking (court, date, hour, paid_by, note, source)
+      select c.court, c.date, c.hour, record_bookings.paid_by, nullif(btrim(record_bookings.note), ''), 'hand'
+      from slots_of(slots) c
+      returning id
+    )
+    insert into booking_player (booking_id, player_id)
+    select m.id, p.id::bigint
+    from made m cross join (select distinct value::text as id from jsonb_array_elements_text(coalesce(players, '[]'))) p;
+  exception when unique_violation then
+    -- Another request booked one of these slots since the check above.
+    raise exception 'One of those courts was booked a moment ago.' using errcode = 'object_not_in_prerequisite_state';
+  end;
 
   return jsonb_build_object('warnings', coalesce((
     select jsonb_agg(jsonb_build_object('court', c.court, 'date', c.date, 'hour', c.hour)

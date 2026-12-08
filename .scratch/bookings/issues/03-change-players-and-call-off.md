@@ -10,6 +10,7 @@
 - [ ] A new player can be created from the player picker while recording or editing a booking
 - [ ] Calling off marks the booking called off; it disappears from every member's list and nothing else about it changes
 - [ ] Deleting a player removes them from bookings that haven't started and leaves started ones as they were
+- [ ] Deleting a player who paid for a booking doesn't turn it into one the owner paid for. Today `booking.paid_by` is set to null, which means the owner, when the payer is deleted (ticket 02 review)
 - [ ] `housekeep()` deletes bookings 30 days after their hour and nothing sooner
 - [ ] Only the owner can do any of this
 - [ ] SQL tests cover the started-booking refusal, calling off, the player deletion rule and the 30-day boundary

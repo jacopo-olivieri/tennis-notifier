@@ -59,9 +59,10 @@ export function bookingRequest({ date, hours, courts, players, paid_by, note }, 
   if (!hours.length) return { error: "Choose at least one hour." };
   if (!courts.length) return { error: "Choose at least one court." };
   const byNumber = (a, b) => a - b;
-  const started = [...hours].sort(byNumber).find(h => date < now.date || (date === now.date && h <= now.hour));
+  const sortedHours = [...hours].sort(byNumber);
+  const started = sortedHours.find(h => date < now.date || (date === now.date && h <= now.hour));
   if (started !== undefined) return { error: `${hh(started)} on ${dayLabel(date)} has already started.` };
-  const slots = [...hours].sort(byNumber).flatMap(hour => [...courts].sort(byNumber).map(court => ({ court, date, hour })));
+  const slots = sortedHours.flatMap(hour => [...courts].sort(byNumber).map(court => ({ court, date, hour })));
   return { body: { slots, players, paid_by, note: note.trim() || null } };
 }
 
