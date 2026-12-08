@@ -29,7 +29,31 @@ Findings from unauthenticated requests on 2026-10-04, about 17:00 BST, from a re
 ## Demand and cancellations
 - The current week was 100% booked on all courts. Further weeks had 9–52 free slots per court per week. Early-morning and weekend slots are the scarce ones.
 - Bookings are **non-refundable** (only a rain credit), so freed slots are probably rare. It's unknown whether cancelled or unpaid slots come back.
-- Price is about £13.90 (seniors and under-16s £5.55). Not verified.
+- Price was about £13.90 (seniors and under-16s £5.55) in October; see below for the current price.
+
+## Terms and account (checked 2026-12-08, signed out)
+- The public terms (`/terms`) say only: courts bookable up to five weeks ahead, payment at the time of booking, registration required, bookings not refundable, and a rain credit "can be added to your account" through a link in the booking receipt. The venue page gives 2 weeks to claim it.
+- No clause on automated access, scripts, booking for others or account sharing was found there or in Camden's site-wide terms, and no per-account booking limit. Terms shown only to signed-in users were not checked; the basket shows none (see below).
+- The standard price is now £14.30 (seniors and under-16s £5.70).
+- Login is a username and password sent as JSON to `POST /api/security/login/` (`{userName, password, samePageLogin, manageTFA, seleniumInfoPageKey}`). There is no CAPTCHA and no "remember me". Two-factor login is supported by the platform but switched off on this site. Cloudflare's passive bot scoring runs on every page.
+
+## Booking flow (recorded 2026-12-08, signed in, desktop browser, stopped before paying)
+1. Log in (the JSON request above). The response has `isLoggedIn: true` and all two-factor flags false.
+2. `GET /courses/book.aspx?fdCourseEventId=<event>&fdDate=DD/MM/YYYY&fdTime=HH` returns a 302 to `/basket/` with the slot in the basket. The court's detail page had been opened first in the same session. This differs from the 2026-10-12 phone test above, where a signed-in tap landed on the court page; the cause is unknown.
+3. `/basket/` redirects to `/basket/?r=1&b=1`, which lists the court and price with "Remove", "Book another course or court" and "Proceed to payment". There is no terms tick-box and no visible hold timer.
+4. "Proceed to payment" is a WebForms postback on the basket page (`__EVENTTARGET=ctl00$PageContent$btnContinue` plus the hidden inputs). It returns a 302 to a hosted payment page at `pay.camden.heycentric.io/<portal id>?data=…&signature=…`.
+   - `data` is base64 JSON holding a return URL (`/payment/callback.aspx?fdPaymentId=…&fdCourseBookingId=…`), a cancel URL (`/payment/error.aspx?…`), the amount, `singleUse: true` and `expiresAt`, which was 30 minutes after creation.
+   - The redirect also carries the Camden booking number (`fdHeyCentricTransactionCourseBookingId`).
+5. The payment page is built on Stripe's Payment Element: card, Google Pay and Stripe Link. It loads Stripe's invisible hCaptcha and device fingerprinting, so card entry is not something to script.
+   - The page polls `GET /api/v1/portal/payments/external/<booking number>/status`, which returned 404 "payment-not-found" before payment. What it returns after payment is untested.
+
+A copy of the basket page from that recording, with its hidden form values blanked, is `sample_basket.html`.
+
+Still unknown, and needing one real paid booking to settle:
+- Whether the hold starts when the slot enters the basket or at "Proceed to payment". The logger saw frees cluster about 45 minutes after a slot was taken, with a smaller cluster at 5–10 minutes.
+- Whether a payment link made by one session can be paid from another browser, and whether the return to `callback.aspx` needs the session that made the basket.
+- Whether the basket belongs to the account or to the session.
+- Whether Camden answers a login from a cloud host the way it does a home connection.
 
 ## Prior art
 No existing tool targets Camden Active. ClubSpark watchers such as https://github.com/pdd27673/10s-court-monitor are useful only as models for alerting.
