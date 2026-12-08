@@ -4,13 +4,13 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] The owner's Camden Active username and password are stored as Edge Function secrets, and nowhere else
-- [ ] An owner-only check fetches a court page and logs in from the Edge Function, and reports whether Camden answered normally, challenged or refused
-- [ ] The check makes no more than a handful of requests, spaced about 2 seconds apart, and never touches the basket
-- [ ] The ticket records the outcome and the decision: the Edge Function, or the GitHub Actions fallback with the link delivered by Telegram
-- [ ] The platform notes record what was learned about logging in from a cloud host
+- [x] The owner's Camden Active username and password are stored as Edge Function secrets, and nowhere else
+- [x] An owner-only check fetches a court page and logs in from the Edge Function, and reports whether Camden answered normally, challenged or refused
+- [x] The check makes no more than a handful of requests, spaced about 2 seconds apart, and never touches the basket
+- [x] The ticket records the outcome and the decision: the Edge Function, or the GitHub Actions fallback with the link delivered by Telegram
+- [x] The platform notes record what was learned about logging in from a cloud host
 
 ## Comments
 
@@ -41,3 +41,11 @@
 - It reads the username and password with `IFS=`, so leading and trailing spaces survive.
 - The challenge check is now made once for both requests.
 - `GET /camden` without secrets answers `{error: "not_set_up", message}`, like the other routes' error codes.
+
+**2026-12-08, about 21:20 GMT:** Live. **Decision: the booking run goes in the Edge Function**, so the hold's payment link comes back in the same request as the tap. The GitHub Actions fallback isn't needed.
+- The owner ran `scripts/camden.sh`. Its check from the Edge Function:
+  - "✓ Court page: answered normally (HTTP 200)"
+  - "✓ Login: answered normally (HTTP 200)"
+- The check from the Mac ran first and didn't stop the wizard. Its lines weren't kept, because the wizard clears the screen between stages.
+- `supabase secrets list` shows `CAMDEN_USERNAME` and `CAMDEN_PASSWORD`, set at 21:19:59. Neither is in `.env`, GitHub secrets or the repo.
+- The login body with only `userName` and `password` was enough. The recording's other fields aren't needed.

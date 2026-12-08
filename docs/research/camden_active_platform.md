@@ -37,6 +37,13 @@ Findings from unauthenticated requests on 2026-10-04, about 17:00 BST, from a re
 - The standard price is now £14.30 (seniors and under-16s £5.70).
 - Login is a username and password sent as JSON to `POST /api/security/login/` (`{userName, password, samePageLogin, manageTFA, seleniumInfoPageKey}`). There is no CAPTCHA and no "remember me". Two-factor login is supported by the platform but switched off on this site. Cloudflare's passive bot scoring runs on every page: even a normal page loads `/cdn-cgi/challenge-platform/`, so a challenge is told by the `cf-mitigated: challenge` header or the "Just a moment..." interstitial, not by that script.
 
+## Logging in from a cloud host (checked 2026-12-08, ticket 07)
+- From the Supabase Edge Function, Camden answered like a home connection. Court 1's page came back 200 with the week's hours, with no Cloudflare challenge. The login, sent 2 seconds later with that page's cookies, returned 200 with `isLoggedIn: true`.
+- The login body needs only `{userName, password}`. The other recorded fields (`samePageLogin`, `manageTFA`, `seleniumInfoPageKey`) can be left out.
+- The requests used a desktop Chrome User-Agent, as the scanner does.
+- A normal page also loads `/cdn-cgi/challenge-platform/`, Cloudflare's passive scoring. A real challenge shows as the `cf-mitigated: challenge` header or the "Just a moment..." page.
+- One run is one sample. Cloudflare's scoring can change, so a booking run should still report a challenge plainly rather than fail silently. `scripts/camden.sh check` repeats the check.
+
 ## Booking flow (recorded 2026-12-08, signed in, desktop browser, stopped before paying)
 1. Log in (the JSON request above). The response has `isLoggedIn: true` and all two-factor flags false.
 2. `GET /courses/book.aspx?fdCourseEventId=<event>&fdDate=DD/MM/YYYY&fdTime=HH` returns a 302 to `/basket/` with the slot in the basket. The court's detail page had been opened first in the same session. This differs from the 2026-10-12 phone test above, where a signed-in tap landed on the court page; the cause is unknown.
@@ -53,7 +60,6 @@ Still unknown, and needing one real paid booking to settle:
 - Whether the hold starts when the slot enters the basket or at "Proceed to payment". The logger saw frees cluster about 45 minutes after a slot was taken, with a smaller cluster at 5–10 minutes.
 - Whether a payment link made by one session can be paid from another browser, and whether the return to `callback.aspx` needs the session that made the basket.
 - Whether the basket belongs to the account or to the session.
-- Whether Camden answers a login from a cloud host the way it does a home connection. `scripts/camden.sh` (ticket 07) runs that check from the Edge Function.
 
 ## Prior art
 No existing tool targets Camden Active. ClubSpark watchers such as https://github.com/pdd27673/10s-court-monitor are useful only as models for alerting.
