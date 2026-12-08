@@ -50,11 +50,10 @@ export function bookingLines(bookings) {
 
 const slotText = s => `Court ${s.court} at ${hh(s.hour)} on ${dayLabel(s.date)}`;
 
-// The record-a-booking form's choices ({date, hours, courts, players, paid_by, note}) as
-// the body of POST /bookings: one slot per court and hour, in time then court order.
-// {error} for a missing choice, or an hour that has started by `now` ({date, hour} in
-// London), which the server would refuse anyway.
-export function bookingRequest({ date, hours, courts, players, paid_by, note }, now) {
+// A form's date, hours and courts as {slots}: one per court and hour, in time then court
+// order. {error} for a missing choice, or an hour that has started by `now` ({date, hour}
+// in London), which the server would refuse anyway.
+function chosenSlots({ date, hours, courts }, now) {
   if (!date) return { error: "Choose a date." };
   if (!hours.length) return { error: "Choose at least one hour." };
   if (!courts.length) return { error: "Choose at least one court." };
@@ -62,8 +61,14 @@ export function bookingRequest({ date, hours, courts, players, paid_by, note }, 
   const sortedHours = [...hours].sort(byNumber);
   const started = sortedHours.find(h => date < now.date || (date === now.date && h <= now.hour));
   if (started !== undefined) return { error: `${hh(started)} on ${dayLabel(date)} has already started.` };
-  const slots = sortedHours.flatMap(hour => [...courts].sort(byNumber).map(court => ({ court, date, hour })));
-  return { body: { slots, players, paid_by, note: note.trim() || null } };
+  return { slots: sortedHours.flatMap(hour => [...courts].sort(byNumber).map(court => ({ court, date, hour }))) };
+}
+
+// The record-a-booking form's choices ({date, hours, courts, players, paid_by, note}) as
+// the body of POST /bookings, or {error} as chosenSlots.
+export function bookingRequest({ players, paid_by, note, ...when }, now) {
+  const { slots, error } = chosenSlots(when, now);
+  return error ? { error } : { body: { slots, players, paid_by, note: note.trim() || null } };
 }
 
 // What the owner is told when POST /bookings saved slots the latest check shows free.
@@ -90,13 +95,11 @@ export function changeForm(line) {
 }
 
 // The change form as the body of PATCH /bookings, which moves the line's bookings to the
-// chosen slots and sets their players and note, or {error} as bookingRequest. The payer
+// chosen slots and sets their players and note, or {error} as chosenSlots. The payer
 // stays as it is.
-export function changeRequest({ ids, date, hours, courts, players, note }, now) {
-  const checked = bookingRequest({ date, hours, courts, players, paid_by: null, note }, now);
-  if (checked.error) return checked;
-  const { slots } = checked.body;
-  return { body: { ids, slots, players, note: checked.body.note } };
+export function changeRequest({ ids, players, note, ...when }, now) {
+  const { slots, error } = chosenSlots(when, now);
+  return error ? { error } : { body: { ids, slots, players, note: note.trim() || null } };
 }
 
 // What the owner's Bookings tab says about calendar invites, from the state's `calendar`

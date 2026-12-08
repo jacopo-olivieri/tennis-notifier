@@ -215,3 +215,14 @@ def test_new_slots_the_latest_check_shows_free_come_with_a_warning(db):
     result = correct(db, o, ids(db, o), [slot(2, THU_15_OCT, 15), slot(3, THU_15_OCT, 15)])
 
     assert result == {"warnings": [{"court": 3, "date": "2026-10-15", "hour": 15}]}
+
+
+def test_a_payer_deleted_since_stays_the_payer_of_slots_added_to_the_line(db):
+    o = owner(db)
+    anna = add(db, o, "Anna")
+    record(db, o, [slot(2, THU_15_OCT, 15)], paid_by=anna["id"])
+    db.call("delete_player", o, anna["id"])
+
+    correct(db, o, ids(db, o), [slot(2, THU_15_OCT, 15), slot(3, THU_15_OCT, 15)])
+
+    assert [(b["court"], b["paid_by"]) for b in bookings(db, o)] == [(2, "Anna"), (3, "Anna")]

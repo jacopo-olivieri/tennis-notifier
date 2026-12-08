@@ -277,7 +277,7 @@ async function recordBooking() {
   const res = await bookingCall("POST", "/bookings", checked.body, "Couldn't record that booking. Try again.");
   if (!res) return;
   const warning = freeWarning(res.body.warnings);
-  show("member", { state: res.body.state, newBooking: blankBooking(), bookingWarning: warning, note: warning ? "" : "Booking recorded." });
+  show("member", { state: res.body.state, newBooking: blankBooking(), bookingWarning: warning, changeWarning: "", note: warning ? "" : "Booking recorded." });
 }
 
 // A change to bookings, whose reply carries the new state: as ownerCall, once at a time.
@@ -309,7 +309,7 @@ async function saveChange() {
 async function callOff(ids, label) {
   if (S.busy || !confirm(`Call off ${label}? It leaves everyone's list. Nothing changes on Camden Active.`)) return;
   const res = await bookingCall("POST", "/bookings/call-off", { ids }, "Couldn't call that off. Try again.");
-  if (res) show("member", { state: res.body.state, change: S.change?.ids.some(id => ids.includes(id)) ? null : S.change, note: "Called off." });
+  if (res) show("member", { state: res.body.state, change: S.change?.ids.some(id => ids.includes(id)) ? null : S.change, changeWarning: "", note: "Called off." });
 }
 
 async function copyLink() {

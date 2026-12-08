@@ -24,13 +24,13 @@
 
 **2026-12-08:** Built, not deployed yet.
 - **SQL:** migration `20261210000000_correct_bookings.sql` adds `correct_bookings(owner_id, booking_ids, slots, players, note)`. It moves a line and sets its players and note in one transaction; with `slots` null only the players and note change.
-  - A booking already on a chosen slot stays put. The others move to the remaining slots in time order and keep their ids. Bookings left over are deleted; extra slots become `hand` bookings with the payer of the line's first booking.
+  - A booking already on a chosen slot stays put. The others move to the remaining slots in time order and keep their ids. Bookings left over are deleted; extra slots become `hand` bookings with the payer of the line's first booking, even one deleted since.
   - A line holding a `tap` booking can still change its players and note; only a change to its slots is refused.
   - `set_booking_players` stays, but the API no longer calls it.
 - **Edge Function:** `PATCH /bookings` takes `slots` too, calls `correct_bookings` and returns `{warnings, state}`.
-  - `planCalendar` never paired entries across dates, so a corrected date would have withdrawn each invite and sent a new one. Entries on different dates now pair by shared guests, below same-date pairings that share a guest.
+  - `planCalendar` never paired entries across dates, so a corrected date would have withdrawn each calendar invite and sent a new one. Entries on different dates now pair by shared guests, below same-date pairings that share a guest.
 - **Site:** the Change form has the date, hours and courts pickers of Record a booking, filled from the line. New slots the latest check shows free get a "Check this." banner above the list.
 - **Ticket 06** isn't built: a box was added there for moving a corrected booking's sheet line.
-- **Tests:** 15 SQL tests in `tests/db/test_correct_bookings.py`; 4 `planCalendar` tests and 4 site tests.
+- **Tests:** 16 SQL tests in `tests/db/test_correct_bookings.py`; 4 `planCalendar` tests and 4 site tests.
 - **Deploy:** apply the migration, then deploy `api`, then the site (an old site still works with the new API, since `slots` is optional).
-- **The hand check, for the owner:** record a test booking with a player who has an email address. Change its hour and court, and check the invitation updates in place with the reply kept. Change its date and check the same. Add a second court and then drop it again.
+- **The hand check, for the owner:** record a test booking with a player who has an email address. Change its hour and court, and check the calendar invite updates in place with the reply kept. Change its date and check the same. Add a second court and then drop it again.
