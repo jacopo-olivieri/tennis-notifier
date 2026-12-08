@@ -33,3 +33,5 @@
     - The email pattern lives in both the migration and `bookings.js`: the server is the rule, and the site only gives a friendlier message.
     - `asOwner` acts may return their own Response (for the 404).
     - Two players can share a first name, which will clash when ticket 06 matches sheet columns by first name.
+
+**2026-12-08:** Live. The owner ran the migration in the SQL editor. `api` was redeployed: an unsigned `GET /players` and `DELETE /players/1` get 401 `signed_out`, and CORS allows PATCH. Main was pushed so Pages publishes the Bookings tab.
