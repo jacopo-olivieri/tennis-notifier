@@ -44,6 +44,17 @@ def test_a_saved_hold_is_shown_to_the_owner_with_its_link_and_expiry(db):
     assert holds(db, o) == [hold]
 
 
+def test_a_run_for_several_courts_saves_the_ones_that_reached_the_basket_and_frees_the_rest(db):
+    o = owner(db)
+    start(db, o, [slot(1, THU_15_OCT, 15), slot(2, THU_15_OCT, 15), slot(3, THU_15_OCT, 15)])
+
+    # Court 2 had gone, so the run saved Courts 1 and 3.
+    create(db, o, [slot(3, THU_15_OCT, 15), slot(1, THU_15_OCT, 15)])
+
+    assert [s["court"] for s in holds(db, o)[0]["slots"]] == [1, 3]
+    start(db, o, [slot(2, THU_15_OCT, 15)])  # Court 2 isn't held, so it can be tried again
+
+
 def test_members_never_receive_holds(db):
     o = owner(db)
     friend = member(db, FRIEND, "Friend")

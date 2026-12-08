@@ -9,6 +9,18 @@ Deno.test("basketItems reads the court, date, hour and price of each item in the
   ]);
 });
 
+// The saved basket with Court 2 at the same hour added after Court 1, as a two-court
+// basket would list it.
+const TWO_COURTS = BASKET.replace(/(<div class="basket-item-name">\s*<strong>Lincoln[\s\S]*?<div class="basket-item-cost">[\s\S]*?<\/div>)/,
+  (court) => court + court.replace("Tennis Court 1", "Tennis Court 2").replace("£14.30", "£13.70"));
+
+Deno.test("basketItems reads each court of a two-court basket", () => {
+  assertEquals(basketItems(TWO_COURTS), [
+    { text: "Lincoln's Inn Fields Tennis Court 1 - 10 December 2026 15:00", court: 1, date: "2026-12-10", hour: 15, cost: 14.3 },
+    { text: "Lincoln's Inn Fields Tennis Court 2 - 10 December 2026 15:00", court: 2, date: "2026-12-10", hour: 15, cost: 13.7 },
+  ]);
+});
+
 Deno.test("basketItems marks anything that isn't a court at Lincoln's Inn Fields as unknown", () => {
   const swim = BASKET.replace("<strong>Lincoln's Inn Fields Tennis Court 1</strong> - 10 December 2026 15:00",
     "<strong>Swiss Cottage Swim &amp; Fitness</strong> - 1 month");
@@ -162,6 +174,68 @@ Deno.test("a run logs in, opens the court, takes its booking link to the basket 
   assertEquals(camden.calls[5].redirect, "manual");
   // Pages are 2 seconds apart; redirects are followed at once.
   assertEquals(camden.pauses, [2000, 2000, 2000]);
+});
+
+const COURT_2 = { court: 2, date: "2026-12-10", hour: 15 };
+
+Deno.test("a run for two courts puts both in the same basket, 2 seconds apart, and proceeds to one payment for the total", async () => {
+  const camden = fakeCamden(
+    loggedIn,
+    html(COURT_PAGE),
+    redirect("/basket/"),
+    redirect("/basket/?r=1&b=1"),
+    html(BASKET),
+    html(COURT_PAGE),
+    redirect("/basket/"),
+    redirect("/basket/?r=1&b=1"),
+    html(TWO_COURTS),
+    redirect(payLink()),
+  );
+
+  const result = await holdCourts(OWNER, [COURT_2, COURT_1], camden.fetchFn, camden.sleep);
+
+  assertEquals(result, {
+    ok: true, payUrl: payLink(), camdenRef: "98765", expiresAt: "2026-12-08T15:30:00.000Z", amount: 28,
+    slots: [COURT_1, COURT_2], missing: [],
+  });
+  assertEquals(camden.asked(), [
+    "POST /api/security/login/",
+    "GET /courses/detail/171/lincoln-s-inn-fields-tennis-court-1/",
+    "GET /courses/book.aspx?fdCourseEventId=192&fdDate=10%2F12%2F2026&fdTime=15",
+    "GET /basket/",
+    "GET /basket/?r=1&b=1",
+    "GET /courses/detail/176/lincoln-s-inn-fields-tennis-court-2/",
+    "GET /courses/book.aspx?fdCourseEventId=199&fdDate=10%2F12%2F2026&fdTime=15",
+    "GET /basket/",
+    "GET /basket/?r=1&b=1",
+    "POST /basket/?r=1&b=1",
+  ]);
+  assertEquals(camden.pauses, [2000, 2000, 2000, 2000, 2000]);
+});
+
+Deno.test("a ticked court that has gone is left out: the run holds the rest and names the missing one", async () => {
+  const camden = fakeCamden(
+    loggedIn,
+    html(COURT_PAGE),
+    redirect("/basket/"),
+    redirect("/basket/?r=1&b=1"),
+    html(BASKET),
+    html(COURT_PAGE),
+    // Camden sends a booking link for a court that has gone back to the court page.
+    redirect("/courses/detail/176/lincoln-s-inn-fields-tennis-court-2/"),
+    html(COURT_PAGE),
+    redirect("/basket/?r=1&b=1"),
+    html(BASKET),
+    redirect(payLink()),
+  );
+
+  const result = await holdCourts(OWNER, [COURT_1, COURT_2], camden.fetchFn, camden.sleep);
+
+  assertEquals(result, {
+    ok: true, payUrl: payLink(), camdenRef: "98765", expiresAt: "2026-12-08T15:30:00.000Z", amount: 14.3,
+    slots: [COURT_1], missing: [COURT_2],
+  });
+  assertEquals(camden.asked().at(-1), "POST /basket/?r=1&b=1");
 });
 
 Deno.test("a basket holding anything the run didn't put there stops the run before payment", async () => {

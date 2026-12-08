@@ -13,7 +13,7 @@ import {
 } from "./watches.js";
 import { inviteLink, inviteToken, memberLine, withoutInvite } from "./invites.js";
 import {
-  bookingLines, bookingRequest, calendarNotice, changeForm, changeRequest, freeToBook, freeWarning, holdLines, holdRequest, paidNote,
+  bookableCourts, bookingLines, bookingRequest, calendarNotice, changeForm, changeRequest, freeToBook, freeWarning, goneWarning, holdLines, holdRequest, paidNote,
   lineIds, playerForm, sheetNotices,
 } from "./bookings.js";
 
@@ -42,6 +42,8 @@ const S = {
   change: null, // the line being changed: changeForm (bookings.js) plus newName, newEmail
   changeWarning: "", // after a change moved a line to slots the latest check shows free
   holding: "", // while a Book press's run works: what the page says (holdRequest)
+  ticked: {}, // the owner's ticked courts per free hour, keyed "date hour"; one bookable court starts ticked
+  gone: null, // after a run that held some ticked courts but not all: {text (goneWarning), pay_url}
 };
 
 const BALL = `<svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><circle cx="15" cy="15" r="14" fill="var(--acc)"/><path d="M5 6.5c5 3 6.5 12 0 17M25 6.5c-5 3-6.5 12 0 17" fill="none" stroke="var(--acc-fg)" stroke-width="1.6" stroke-linecap="round"/></svg>`;
@@ -319,20 +321,39 @@ async function callOff(ids, label) {
   if (res) show("member", { state: res.body.state, change: S.change?.ids.some(id => ids.includes(id)) ? null : S.change, changeWarning: "", note: "Called off." });
 }
 
-// Book on a free court: the server logs in to Camden Active, puts the court in the basket
-// and proceeds to payment, which takes up to a minute. Then this tab goes to Camden's
-// payment page, where the owner pays; the same link comes by Telegram. A run that stopped,
+// Book on the courts ticked at a free hour: the server logs in to Camden Active, puts
+// them in one basket and proceeds to payment, which takes up to a minute. Then this tab
+// goes to Camden's payment page, where the owner pays once for all of them; the same
+// link comes by Telegram. If a ticked court had gone, the owner is told on the Bookings
+// tab before paying, with the link, rather than sent straight there. A run that stopped,
 // or a court that can't be held, is a 409 with the server's words.
-async function bookCourt(date, hour, court) {
+async function bookCourts(date, hour) {
   if (S.busy) return;
-  const { body, waiting } = holdRequest({ date, hour }, court);
-  S.holding = waiting;
+  const key = `${date} ${hour}`;
+  const { body, waiting, error } = holdRequest({ date, hour }, ticked(key, bookableAt(date, hour)));
+  if (error) return show("member", { error });
+  Object.assign(S, { holding: waiting, gone: null });
   const res = await bookingCall("POST", "/holds", body,
-    "Holding the court failed. If a payment link arrives on Telegram, the court is held; otherwise try again.");
+    "Holding the courts failed. If a payment link arrives on Telegram, they're held; otherwise try again.");
   S.holding = "";
   if (!res) return render();
+  delete S.ticked[key];
+  const warning = goneWarning(body.slots, res.body.missing);
+  if (warning) return show("member", { state: res.body.state, tab: "bookings", gone: { text: warning, pay_url: res.body.pay_url } });
   show("member", { state: res.body.state, note: "Going to Camden Active's payment page…" });
   location.assign(res.body.pay_url);
+}
+
+// The owner's courts to tick at an hour: free in the latest check, not booked or held.
+function bookableAt(date, hour) {
+  const a = S.state.availability.find(a => a.date === date && a.hour === hour);
+  return bookableCourts({ date, hour }, a?.free_courts ?? [], S.state.bookings, S.state.holds ?? []);
+}
+
+// The courts ticked at a free hour, among those bookable now. When only one court is
+// bookable it starts ticked, so booking it is one press as before.
+function ticked(key, courts) {
+  return (S.ticked[key] ?? (courts.length === 1 ? courts : [])).filter(c => courts.includes(c));
 }
 
 // "I've paid": the hold's courts become bookings made by tap, paid by the owner
@@ -519,26 +540,38 @@ function bookingsCard() {
 // bookings. One whose link lapsed can also be dismissed.
 function holdsCard() {
   const lines = holdLines(S.state.holds ?? []);
-  if (!lines.length) return "";
+  const gone = S.gone ? `<div class="banner" role="alert"><b>Before you pay.</b> ${esc(S.gone.text)}
+    <a href="${esc(S.gone.pay_url)}">Pay on Camden Active ↗</a></div>` : "";
+  if (!lines.length) return gone;
   const disabled = S.busy ? "disabled" : "";
   const row = h => `<div class="booking"><b>${esc(h.label)}</b><span class="muted">${esc(h.status)}</span>
     <span class="row-r"><a class="btn ${h.expired ? "ghost" : "primary"}" href="${esc(h.pay_url)}">Pay on Camden Active ↗</a>
       <button class="btn" data-act="hold-paid" data-id="${h.id}" ${disabled}>I've paid</button>${h.expired
         ? `<button class="btn ghost" data-act="dismiss-hold" data-id="${h.id}" data-label="${esc(h.label)}" ${disabled}>Dismiss</button>` : ""}</span></div>`;
-  return `<div class="card"><h2>Waiting for payment</h2><p class="sub">Held in your Camden Active basket. Pay on Camden's page, then press "I've paid"; the system never pays.</p>
+  return `${gone}<div class="card"><h2>Waiting for payment</h2><p class="sub">Held in your Camden Active basket. Pay on Camden's page, then press "I've paid"; the system never pays.</p>
     <div class="rows">${lines.map(row).join("")}</div></div>`;
 }
 
 // The owner's free courts in their watched hours over the booking window, soonest first,
-// each court with a Book button. Only the owner sees this card.
+// each hour with its tick-and-Book control. Only the owner sees this card.
 function freeCard() {
   const free = freeToBook(S.state.availability, S.state.watches, S.state.bookings, S.state.holds ?? [], londonNow());
-  const disabled = S.busy ? "disabled" : "";
-  const row = f => `<div class="booking"><b>${esc(f.label)}</b><span class="row-r">${f.courts.map(c =>
-    `<button class="btn" data-act="book" data-date="${f.date}" data-hour="${f.hour}" data-court="${c}" ${disabled}>Book Court ${c}</button>`).join("")}</span></div>`;
-  return `<div class="card"><h2>Free in your watched hours</h2>${
-    S.holding ? `<p class="sub" role="status"><b>${esc(S.holding)}</b></p>` : ""}${
+  const row = f => `<div class="booking"><b>${esc(f.label)}</b>${bookControl(f.date, f.hour, f.courts)}</div>`;
+  return `<div class="card"><h2>Free in your watched hours</h2>${holdingNote()}${
     free.length ? `<div class="rows">${free.map(row).join("")}</div>` : `<p class="empty">Nothing free in your watched hours right now.</p>`}</div>`;
+}
+
+const holdingNote = () => S.holding ? `<p class="sub" role="status"><b>${esc(S.holding)}</b></p>` : "";
+
+// The owner's control for the bookable courts at one free hour: a tick per court, then
+// one Book for every ticked court, so they share a basket and one payment.
+function bookControl(date, hour, courts) {
+  const chosen = ticked(`${date} ${hour}`, courts);
+  const disabled = S.busy ? "disabled" : "";
+  const tick = c => `<button type="button" class="pick ${chosen.includes(c) ? "on" : ""}" data-act="tick" data-date="${date}" data-hour="${hour}"
+    data-court="${c}" aria-pressed="${chosen.includes(c)}" ${disabled}>Court ${c}</button>`;
+  return `<span class="row-r picks">${courts.map(tick).join("")}<button class="btn primary" data-act="book" data-date="${date}" data-hour="${hour}"
+    ${S.busy || !chosen.length ? "disabled" : ""}>${chosen.length > 1 ? `Book ${chosen.length} courts` : "Book"}</button></span>`;
 }
 
 // The owner's form for a booking made by hand on Camden Active: a date, then any hours,
@@ -612,16 +645,21 @@ function dayCard() {
   const hours = dayHours(avail, S.draft, S.date, windowEnd);
   return `<div class="card"><h2>${dayLabel(S.date)}</h2>
     <p class="sub">${hours.length ? "Click the hours you want to play." : "No court hours left that day."}${notOpen ? ` Booking opens at midnight on ${dayLabel(opensOn(S.date, londonNow(), windowEnd))}.` : ""}</p>
-    <div class="hours">${hours.map(hour).join("")}</div>${hourDetail(hours)}</div>`;
+    <div class="hours">${hours.map(hour).join("")}</div>${hourDetail(hours)}${holdingNote()}</div>`;
 }
 
-// One row per hour watched that day, plus a tapped weekly hour, each with its free courts.
+// One row per hour watched that day, plus a tapped weekly hour, each with its free courts:
+// for the owner a tick-and-Book control, for everyone else links to the courts' pages.
 function hourDetail(hours) {
   const shown = hours.filter(h => h.state === "watching" || (h.state === "weekly" && h.hour === S.hourFocus));
   if (!shown.length) return "";
-  const row = h => `<div><span><b>${hh(h.hour)}</b>${h.state === "weekly" ? ` <span class="muted">Weekly</span>` : ""}</span>${h.courts.length
-    ? `<span class="links">${h.courts.map(c => `<a class="book" href="${courtPage(c)}" target="_blank" rel="noopener">Court ${c} ↗</a>`).join("")}</span>`
-    : `<span class="chip">${{ booked: "All booked", "not open": "Not open yet", "no session": "No session" }[h.status]}</span>`}</div>`;
+  const owner = S.state.member.is_owner;
+  const courts = h => owner ? bookableAt(S.date, h.hour) : h.courts;
+  const links = h => owner ? bookControl(S.date, h.hour, courts(h))
+    : `<span class="links">${h.courts.map(c => `<a class="book" href="${courtPage(c)}" target="_blank" rel="noopener">Court ${c} ↗</a>`).join("")}</span>`;
+  const row = h => `<div><span><b>${hh(h.hour)}</b>${h.state === "weekly" ? ` <span class="muted">Weekly</span>` : ""}</span>${courts(h).length
+    ? links(h)
+    : `<span class="chip">${{ booked: "All booked", "not open": "Not open yet", "no session": "No session" }[h.status] ?? "Booked or held"}</span>`}</div>`;
   return `<div class="detail rows">${shown.map(row).join("")}</div>`;
 }
 
@@ -775,6 +813,14 @@ document.addEventListener("click", e => {
     S[key][list] = chosen.includes(v) ? chosen.filter(x => x !== v) : [...chosen, v];
     return render();
   }
+  if (act === "tick") {
+    if (S.busy) return;
+    const { date, hour, court } = target.dataset;
+    const key = `${date} ${hour}`, c = Number(court);
+    const now = ticked(key, bookableAt(date, Number(hour)));
+    S.ticked[key] = now.includes(c) ? now.filter(x => x !== c) : [...now, c];
+    return render();
+  }
   if (act === "quick-player") return quickPlayer(target.dataset.for);
   if (act === "change-line") {
     const line = bookingLines(S.state.bookings).find(l => String(lineIds(l)) === target.dataset.ids);
@@ -783,9 +829,9 @@ document.addEventListener("click", e => {
   }
   if (act === "close-change") { S.change = null; return render(); }
   if (act === "retry-sync") return retrySync();
-  if (act === "hold-paid") return holdPaid(Number(target.dataset.id));
+  if (act === "hold-paid") { S.gone = null; return holdPaid(Number(target.dataset.id)); }
   if (act === "dismiss-hold") return dismissHold(Number(target.dataset.id), target.dataset.label);
-  if (act === "book") return bookCourt(target.dataset.date, Number(target.dataset.hour), Number(target.dataset.court));
+  if (act === "book") return bookCourts(target.dataset.date, Number(target.dataset.hour));
   if (act === "call-off") return callOff(target.dataset.ids.split(",").map(Number), target.dataset.label);
   if (S.menu && !e.target.closest(".menu-pop")) { S.menu = false; render(); }
 });

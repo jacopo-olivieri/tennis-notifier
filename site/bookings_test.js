@@ -1,6 +1,6 @@
 import { assertEquals } from "jsr:@std/assert@1";
 import {
-  bookingLines, bookingRequest, calendarNotice, changeForm, changeRequest, freeToBook, freeWarning, holdLines, holdRequest, lineIds, paidNote,
+  bookableCourts, bookingLines, bookingRequest, calendarNotice, changeForm, changeRequest, freeToBook, freeWarning, goneWarning, holdLines, holdRequest, lineIds, paidNote,
   playerForm, sheetNotices,
 } from "./bookings.js";
 
@@ -242,11 +242,41 @@ Deno.test("courts the group has booked or holds aren't offered, nor hours that h
   ]);
 });
 
-Deno.test("a Book press asks for one court and says the wait is normal", () => {
-  assertEquals(holdRequest({ date: "2026-10-15", hour: 15 }, 2), {
+Deno.test("under an hour on Single dates, the owner can tick the free courts the group hasn't booked or held", () => {
+  const thu15 = { date: "2026-10-15", hour: 15 };
+  const bookings = [{ court: 1, ...thu15 }, { court: 3, date: "2026-10-22", hour: 15 }];
+  const holds = [{ expired: false, slots: [{ court: 2, ...thu15 }] }, { expired: true, slots: [{ court: 3, ...thu15 }] }];
+
+  assertEquals(bookableCourts(thu15, [1, 2, 3], bookings, holds), [3]);
+  assertEquals(bookableCourts(thu15, [2, 3], [], []), [2, 3]);
+});
+
+Deno.test("a Book press with one court ticked asks for it and says the wait is normal", () => {
+  assertEquals(holdRequest({ date: "2026-10-15", hour: 15 }, [2]), {
     body: { slots: [{ court: 2, date: "2026-10-15", hour: 15 }] },
     waiting: "Holding Court 2 at 15:00 on Thu 15 Oct… Camden Active is slow, so this takes up to a minute. Keep this page open.",
   });
+});
+
+Deno.test("a Book press with several courts ticked asks for them together, in court order", () => {
+  assertEquals(holdRequest({ date: "2026-10-15", hour: 15 }, [3, 1]), {
+    body: { slots: [{ court: 1, date: "2026-10-15", hour: 15 }, { court: 3, date: "2026-10-15", hour: 15 }] },
+    waiting: "Holding Courts 1 & 3 at 15:00 on Thu 15 Oct… Camden Active is slow, so this takes up to a minute. Keep this page open.",
+  });
+});
+
+Deno.test("a Book press with no court ticked asks for one", () => {
+  assertEquals(holdRequest({ date: "2026-10-15", hour: 15 }, []), { error: "Tick at least one court." });
+});
+
+Deno.test("a ticked court that had gone is named before paying, with the courts that are held", () => {
+  const at15 = court => ({ court, date: "2026-10-15", hour: 15 });
+
+  assertEquals(goneWarning([at15(1), at15(2), at15(3)], [at15(2)]),
+    "Court 2 at 15:00 on Thu 15 Oct had already gone. Courts 1 & 3 are held: pay for them if they're still worth having.");
+  assertEquals(goneWarning([at15(1), at15(3)], [at15(1)]),
+    "Court 1 at 15:00 on Thu 15 Oct had already gone. Court 3 is held: pay for it if it's still worth having.");
+  assertEquals(goneWarning([at15(1)], []), "");
 });
 
 Deno.test("an open hold shows its courts, when to pay by and its link; a lapsed one says so", () => {

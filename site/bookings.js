@@ -136,6 +136,13 @@ export function sheetNotices(sheet) {
 
 const sameSlot = (a, b) => a.court === b.court && a.date === b.date && a.hour === b.hour;
 
+// Of the free `courts` at one {date, hour}, those the owner can Book: not booked by the
+// group, nor in a hold whose payment link hasn't lapsed.
+export function bookableCourts({ date, hour }, courts, bookings, holds) {
+  const taken = [...bookings, ...holds.filter(h => !h.expired).flatMap(h => h.slots)];
+  return courts.filter(court => !taken.some(t => sameSlot(t, { court, date, hour })));
+}
+
 // The courts free in the owner's watched hours (weekly {weekday, hour} or single-date
 // {date, hour}), soonest first, from the state's availability, which covers the booking
 // window. Courts the group has booked, or holds on a link that hasn't lapsed, are left out,
@@ -143,24 +150,40 @@ const sameSlot = (a, b) => a.court === b.court && a.date === b.date && a.hour ==
 // {date, hour, label, courts}.
 export function freeToBook(availability, watches, bookings, holds, now) {
   const watched = a => watches.some(w => w.hour === a.hour && (w.date ? w.date === a.date : w.weekday === weekdayOf(a.date)));
-  const taken = [...bookings, ...holds.filter(h => !h.expired).flatMap(h => h.slots)];
   return availability
     .filter(a => (a.date > now.date || (a.date === now.date && a.hour > now.hour)) && watched(a))
     .map(a => ({
       date: a.date, hour: a.hour, label: `${dayLabel(a.date)} ${hh(a.hour)}`,
-      courts: a.free_courts.filter(court => !taken.some(t => sameSlot(t, { court, date: a.date, hour: a.hour }))),
+      courts: bookableCourts(a, a.free_courts, bookings, holds),
     }))
     .filter(f => f.courts.length)
     .sort((a, b) => a.date.localeCompare(b.date) || a.hour - b.hour);
 }
 
-// A Book press on one court of a free hour: the body of POST /holds, and what the page
-// says while the run works (Camden takes about 7 seconds a page).
-export function holdRequest({ date, hour }, court) {
+const courtsText = courts => courts.length > 1 ? `Courts ${courts.join(" & ")}` : `Court ${courts[0]}`;
+
+// A Book press on the courts ticked at one free hour: the body of POST /holds, one slot
+// per court in court order, and what the page says while the run works (Camden takes
+// about 7 seconds a page). {error} when nothing is ticked.
+export function holdRequest({ date, hour }, courts) {
+  if (!courts.length) return { error: "Tick at least one court." };
+  const sorted = [...courts].sort((a, b) => a - b);
   return {
-    body: { slots: [{ court, date, hour }] },
-    waiting: `Holding Court ${court} at ${hh(hour)} on ${dayLabel(date)}… Camden Active is slow, so this takes up to a minute. Keep this page open.`,
+    body: { slots: sorted.map(court => ({ court, date, hour })) },
+    waiting: `Holding ${courtsText(sorted)} at ${hh(hour)} on ${dayLabel(date)}… Camden Active is slow, so this takes up to a minute. Keep this page open.`,
   };
+}
+
+// After a Book press on several courts: if some had gone by the time the run reached
+// Camden's basket (`missing`, among the `asked` slots), what the owner is told before
+// paying, naming them and the courts held; "" when every court was held.
+export function goneWarning(asked, missing) {
+  if (!missing.length) return "";
+  const held = asked.filter(a => !missing.some(m => sameSlot(a, m))).map(s => s.court);
+  const gone = missing.map(slotText);
+  const all = gone.length > 1 ? `${gone.slice(0, -1).join(", ")} and ${gone.at(-1)}` : gone[0];
+  const one = held.length === 1;
+  return `${all} had already gone. ${courtsText(held)} ${one ? "is" : "are"} held: pay for ${one ? "it" : "them"} if ${one ? "it's" : "they're"} still worth having.`;
 }
 
 // What the page says after "I've paid": `made` is how many bookings confirm_hold made,
@@ -175,8 +198,7 @@ export function paidNote(made) {
 export function holdLines(holds) {
   return holds.map(h => {
     const first = h.slots[0];
-    const courts = h.slots.map(s => s.court);
-    const where = courts.length > 1 ? `Courts ${courts.join(" & ")}` : `Court ${courts[0]}`;
+    const where = courtsText(h.slots.map(s => s.court));
     const when = h.expires_at && `${h.expires_at.slice(11, 16)} on ${dayLabel(h.expires_at.slice(0, 10))}`;
     const amount = h.amount == null ? "" : `£${Number(h.amount).toFixed(2)}`;
     const status = h.expired ? (when ? `The payment link lapsed at ${when}` : "The payment link has lapsed")

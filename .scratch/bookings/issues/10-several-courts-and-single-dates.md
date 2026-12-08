@@ -4,11 +4,30 @@
 
 **Blocked by:** 08
 
-**Status:** ready-for-agent
+**Status:** built; not deployed
 
-- [ ] The owner can tick several free courts at one hour and press a single Book button; one court still works as before
-- [ ] The run adds each ticked court to the same basket, about 2 seconds apart, and proceeds to one payment for the total
-- [ ] If a ticked court has gone, the run holds the rest and tells the owner which court is missing before they pay
-- [ ] The hold records every court it contains, and confirming it creates a booking for each
-- [ ] On Single dates, the owner sees the tick-and-Book control where the court links were; every other member still sees the plain links to Camden Active
-- [ ] Turning ticked courts into a request is tested as a pure site helper; `basketItems` is tested with a two-court basket
+- [x] The owner can tick several free courts at one hour and press a single Book button; one court still works as before
+- [x] The run adds each ticked court to the same basket, about 2 seconds apart, and proceeds to one payment for the total
+- [x] If a ticked court has gone, the run holds the rest and tells the owner which court is missing before they pay
+- [x] The hold records every court it contains, and confirming it creates a booking for each
+- [x] On Single dates, the owner sees the tick-and-Book control where the court links were; every other member still sees the plain links to Camden Active
+- [x] Turning ticked courts into a request is tested as a pure site helper; `basketItems` is tested with a two-court basket
+
+**2026-12-08, built:**
+- **The run and SQL needed no change.** Ticket 08 already built `holdCourts` and `create_hold` for several courts. New tests pin the behaviour:
+  - `basketItems` reads a two-court basket.
+  - A two-court run puts both courts in one basket, pages 2 seconds apart, and makes one payment for the total.
+  - When one ticked court has gone, the run holds the rest and reports the missing one.
+  - SQL: a three-court run that saved two courts lists both, and the court that didn't make it can be held again.
+- **Site helpers** (`bookings.js`):
+  - `holdRequest(hour, courts)` turns the ticked courts into one slot each, in court order, or `{error}` when nothing is ticked.
+  - `goneWarning(asked, missing)` names the courts that had gone and the ones held.
+  - `bookableCourts` is the free-minus-booked-or-held filter that `freeToBook` already used, now shared with Single dates.
+- **Site** (`app.js`):
+  - Each free hour has a tick per court and one Book button ("Book 2 courts" when several are ticked).
+  - When only one court is bookable it starts ticked, so a single court is still one press.
+  - The same control replaces the court links under watched hours on Single dates, for the owner only. Everyone else keeps the links.
+  - If a court had gone, the page doesn't go to payment. It opens the Bookings tab with a "Before you pay" banner naming the missing court, with the payment link. Otherwise it goes to the payment page as before.
+  - Checked in the browser against a stub API. Two ticked courts sent one request; a missing court showed the banner and the page didn't go to payment. Members saw the plain links.
+- **Choice made while building:** the run still opens each court's own page before its booking link, as ticket 08 built it. Each court has its own page and event id.
+- **Still to do:** deploy the site. No migration or `api` change is needed.
