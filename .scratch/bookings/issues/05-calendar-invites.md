@@ -76,3 +76,11 @@
   - The first scan on the new code pinged Healthchecks. Nothing was pending, so it didn't wake the Edge Function.
   - Pages failed three times with "No artifacts named github-pages were found" right after a successful upload (actions/deploy-pages#451). Its workflow now uploads and deploys in separate jobs, and the site deployed; `bookings.js` serves `calendarNotice`.
 - **Still open:** the hand check.
+
+**2026-12-09:** Every change failed in production after the deploy, and is fixed.
+- **What happened:** adding a player on the site gave "Couldn't save that player". Recording, changing or calling off a booking failed the same way.
+- **Why:** Supabase loads `pg_safeupdate` for requests through its API, and it refuses an UPDATE without a WHERE clause. `mark_dirty()` updated `sync_state` without one, so each change was rolled back with "UPDATE requires a WHERE clause". Nothing was lost; only player ids 2–7 were used up. The local test database doesn't load the extension, so every test passed.
+- **Fix:**
+  - `20261209120000_mark_dirty_where.sql` replaces `mark_dirty()`, adding a WHERE that matches every row. It was applied to production in one transaction.
+  - `tests/test_migrations_update_with_where.py` checks that every function's latest UPDATE and DELETE has a WHERE. It failed on `mark_dirty` before the fix.
+- **Checked live:** `PATCH /players/1` as the owner, with Andrea's name and email unchanged, returned 200. The change was counted and sent in the same request, leaving nothing pending and no failures.
