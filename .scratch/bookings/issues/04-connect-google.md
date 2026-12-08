@@ -4,12 +4,47 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] A setup script takes the owner through creating the Google project and client, runs the consent flow, creates the tennis calendar and stores every Google secret for the Edge Function
+- [x] A setup script takes the owner through creating the Google project and client, runs the consent flow, creates the tennis calendar and stores every Google secret for the Edge Function
 - [ ] The project is not left in "Testing" status; the ticket records which project type was used and that its access does not lapse after 7 days
-- [ ] The scopes granted are the narrowest that let the system manage events on the tennis calendar and edit the booking sheet
-- [ ] An owner-only check reports that the calendar is reachable and which of the expected columns (`date`, `time`, `court`, `paid_by`, `cost`, and the player columns) it found in the sheet's `bookings` table
+- [x] The scopes granted are the narrowest that let the system manage events on the tennis calendar and edit the booking sheet
+- [x] An owner-only check reports that the calendar is reachable and which of the expected columns (`date`, `time`, `court`, `paid_by`, `cost`, and the player columns) it found in the sheet's `bookings` table
 - [ ] The ticket records whether an event on the tennis calendar that invites the owner's own address appears on their main calendar
-- [ ] The v1 runbook gains the Google steps, including how to re-authorise after access is revoked
-- [ ] No Google credential is written to the database or the repo
+- [x] The v1 runbook gains the Google steps, including how to re-authorise after access is revoked
+- [x] No Google credential is written to the database or the repo
+
+## Comments
+
+**2026-12-08:** Implemented. Still to do by the owner, in a terminal window:
+1. Run `scripts/google.sh`. It walks through Google's console, the consent page and the self-invite test, sets the secrets and redeploys `api`.
+2. Paste back the two lines it prints at the end ("For the ticket"). They close the two open boxes above: the project type, and whether the self-invite reached the main calendar.
+
+- **`scripts/google.sh`** (a `/wizard`, 9 stages):
+  - Covers the Google Cloud project, the Calendar and Sheets APIs, the consent screen published "In production", a desktop client and the sheet's address.
+  - Then grant access, set the Edge Function secrets and redeploy, the owner-only check, and the self-invite test.
+  - `scripts/google.sh reauth` runs only consent, the new refresh token secret and the check. `scripts/google.sh check` runs only the check.
+- **`scripts/google_auth.py`** (standard library only, so nothing to install):
+  - The loopback consent flow with PKCE, asking for offline access.
+  - It refuses a grant with a box left unticked (Google's consent page allows that). It reports `refresh_token_expires_in`, which the wizard turns into a warning if the project is still in Testing.
+  - It creates the "Tennis" calendar in Europe/London, or reuses the saved one if it still answers. Only app-created calendars are reachable, so the saved id is the only way back to it.
+  - It also makes and deletes the self-invite test event (sent with `sendUpdates=all`, as bookings will be).
+  - Credentials reach it through the environment, never the command line.
+- **Scopes:**
+  - `calendar.app.created` lets the app create the tennis calendar and manage events on it. It can't see the owner's main calendar.
+  - `spreadsheets` covers the sheet. `drive.file` would be narrower, but it only reaches files opened through Google's file picker, which a script can't show.
+- **Project type:** the wizard asks for "Personal" if the console offers it, otherwise External, then Publish app → "In production", left unverified.
+  - The published status is what ends the 7-day lapse; verification only removes the "Google hasn't verified this app" warning.
+  - The token response proves it: no `refresh_token_expires_in`, where Testing gives 604800.
+- **The check:** `GET /google`, owner-only (`list_players` refuses anyone else with 42501 → 403).
+  - It returns `{access: "granted", calendar: {reachable, name | error}, sheet: {where, found, missing} | {error}}`, or `{access: "revoked" | "failed", error}`. `invalid_grant` from Google's token endpoint counts as revoked.
+  - The sheet's `bookings` table is found with the Sheets API's tables (`sheets.tables[].columnProperties`), on any tab. Headers are matched without regard to case.
+  - Expected columns are `date`, `time`, `court`, `paid_by`, `cost` and each current player's first name as the player list spells it. `players`, `notes` and other columns are ignored.
+  - A plain range that isn't a Sheets table is reported with how to convert it. Ticket 06 writes into the table, so it needs one.
+  - The wizard calls the check with an owner session signed by `session_token.ts` itself, from `SESSION_SECRET` in `.env`.
+- **Secrets:**
+  - The refresh token goes only to the Edge Function's secrets.
+  - `.env` (git-ignored) keeps the project id, client id and secret, calendar id and sheet id, for re-running.
+  - Nothing goes to the database or the repo.
+- **Runbook:** the v1 spec gains step 9 (Google) and step 10 (re-authorising), and its secrets table gains the Google rows.
+- **Tests:** 5 `deno test`s in `google_test.ts` (columns, granted, revoked, other failures, missing calendar and table) and 7 pytest tests in `tests/test_google_auth.py` (consent URL, unticked scopes, sheet id, the check's description). The live Google calls aren't automated, as the spec decided.

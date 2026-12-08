@@ -265,9 +265,10 @@ Both checks notify only the owner, through Healthchecks' own Telegram integratio
 | Where | What |
 |---|---|
 | GitHub secrets | Bot token, Supabase URL, Supabase service key, the two Healthchecks ping URLs |
-| Edge Function | Bot token, session secret (the service role is built in) |
+| Edge Function | Bot token, session secret (the service role is built in); for bookings, the Google client id, client secret and refresh token, the tennis calendar id and the sheet id |
 | cron-job.org | The dispatch PAT |
 | Local `.env` | The cron-job.org API key, which can read the PAT in the jobs (used by `scripts/go_live.sh rotate`) |
+| Local `.env` (bookings) | The Google project id, client id and client secret, the tennis calendar id and the sheet id, for re-running `scripts/google.sh`. Not the refresh token, which only the Edge Function holds |
 
 Nothing about members is stored in the repo.
 
@@ -290,6 +291,13 @@ Nothing about members is stored in the repo.
    - Log in as the owner, create an invite, redeem it from a second Telegram account, and save a watch on a free hour. The new-watch DM should arrive.
    - Watch the first midnight release live.
 8. **Rotating the PAT:** before it expires (GitHub sends an expiry email), run `scripts/go_live.sh rotate`: it takes a new token, swaps it into the cron-job.org jobs and records its expiry in `.env` as `DISPATCH_PAT_EXPIRES`. The `scan` check catches a missed rotation.
+9. **Google (bookings):** `scripts/google.sh` walks through it on the owner's Mac.
+   - A Google Cloud project owned by the owner, with the Calendar and Sheets APIs on. Its consent screen is published "In production", never left in "Testing", where access lapses after 7 days. It stays unverified, so the consent page warns "Google hasn't verified this app"; that's expected.
+   - Scopes: `calendar.app.created` (only calendars the app made, so not the owner's main calendar) and `spreadsheets`.
+   - A desktop OAuth client. The consent flow runs in the browser (`scripts/google_auth.py`); the script refuses a grant with a box left unticked, and warns if Google says the access will lapse.
+   - The script creates the "Tennis" calendar, sets the Google secrets on the `api` function and redeploys it.
+   - It ends with the owner-only check (`GET /google`): the calendar answers, and which of the sheet's `bookings` table columns (`date`, `time`, `court`, `paid_by`, `cost` and one per player's first name) are there. Run it alone with `scripts/google.sh check`.
+10. **Re-authorising Google:** if the owner revokes the app's access (Google Account → Security → Third-party connections), changes the scopes, or leaves the access unused for 6 months, Google refuses the refresh token and calendar invites and sheet lines stop; bookings still save. Run `scripts/google.sh reauth`: it runs the consent flow again, replaces the `GOOGLE_REFRESH_TOKEN` secret (no redeploy needed) and runs the check. Don't re-run consent in a loop: Google drops the oldest tokens beyond its limit per account and client.
 
 ## Testing Decisions
 

@@ -3,12 +3,21 @@
 // session token as "Authorization: Bearer <token>", never a Supabase key.
 
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { checkGoogle, type GoogleConfig } from "./google.ts";
 import { sessionToken } from "./session_token.ts";
 import { sendMessage } from "./telegram.ts";
 import { verifyTelegramLogin } from "./telegram_login.ts";
 
 const BOT_TOKEN = Deno.env.get("TELEGRAM_BOT_TOKEN")!;
 const SESSION_SECRET = Deno.env.get("SESSION_SECRET")!;
+// Set by scripts/google.sh; until then GET /google says to run it.
+const GOOGLE = {
+  clientId: Deno.env.get("GOOGLE_CLIENT_ID") ?? "",
+  clientSecret: Deno.env.get("GOOGLE_CLIENT_SECRET") ?? "",
+  refreshToken: Deno.env.get("GOOGLE_REFRESH_TOKEN") ?? "",
+  calendarId: Deno.env.get("GOOGLE_CALENDAR_ID") ?? "",
+  sheetId: Deno.env.get("GOOGLE_SHEET_ID") ?? "",
+} satisfies GoogleConfig;
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
   auth: { persistSession: false },
 });
@@ -104,7 +113,7 @@ async function saveWatches(req: Request): Promise<Response> {
 // POST /bookings → {warnings, state}, or 409 {error: "refused", message} for a slot that
 // has started or is already booked (SQLSTATE 55000). PATCH /bookings and
 // POST /bookings/call-off → {state}, or 409 likewise for a booking that has started or
-// been called off.
+// been called off. GET /google → the Google check (google.ts).
 async function asOwner(req: Request, act: (ownerId: number) => Promise<unknown>): Promise<Response> {
   const memberId = await signedIn(req);
   if (memberId === null || !await rpc("member_state", { member_id: memberId })) {
@@ -167,6 +176,16 @@ async function callOff(req: Request, ownerId: number): Promise<unknown> {
   return { state: await rpc("member_state", { member_id: ownerId }) };
 }
 
+// The owner's check that Google is reachable: list_players refuses anyone else, and its
+// names are the player columns the sheet should have.
+async function googleCheck(ownerId: number): Promise<unknown> {
+  const players = await rpc("list_players", { owner_id: ownerId }) as { name: string }[];
+  if (Object.values(GOOGLE).some((v) => !v)) {
+    return { access: "failed", error: "Google isn't set up yet: run scripts/google.sh." };
+  }
+  return checkGoogle(GOOGLE, players.map((p) => p.name));
+}
+
 function ownerRoute(req: Request, route: string): Promise<Response> | null {
   if (route === "GET /members") {
     return asOwner(req, async (ownerId) => ({
@@ -175,6 +194,7 @@ function ownerRoute(req: Request, route: string): Promise<Response> | null {
     }));
   }
   if (route === "POST /invites") return asOwner(req, (ownerId) => rpc("create_invite", { owner_id: ownerId }));
+  if (route === "GET /google") return asOwner(req, googleCheck);
   if (route === "GET /players") return asOwner(req, (ownerId) => rpc("list_players", { owner_id: ownerId }));
   if (route === "POST /players") return asOwner(req, (ownerId) => savePlayer(req, ownerId, null));
   if (route === "POST /bookings") return asOwner(req, (ownerId) => recordBookings(req, ownerId));
