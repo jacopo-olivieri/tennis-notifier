@@ -11,3 +11,7 @@
 - [ ] A lookup that fails or returns something unexpected changes nothing and doesn't affect alerts or the Healthchecks ping
 - [ ] The "I've paid" button keeps working as a fallback
 - [ ] Reading the lookup's answer is tested as a pure function against the responses recorded in ticket 11
+
+## From ticket 11
+
+The lookup is usable: `GET https://pay.camden.heycentric.io/api/v1/portal/payments/external/<camden_ref>/status` needs no cookies. Recorded answers: 200 `{"status":"COMPLETED"}` once paid (`docs/research/sample_payment_status_completed.json`); 404 "payment-not-found" before payment (from the 2026-12-08 recording, body not saved). Its answer for an expired, unpaid link is unknown, so anything but `COMPLETED` should change nothing.

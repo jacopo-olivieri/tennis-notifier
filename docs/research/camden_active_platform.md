@@ -56,10 +56,18 @@ Findings from unauthenticated requests on 2026-10-04, about 17:00 BST, from a re
 
 A copy of the basket page from that recording, with its hidden form values blanked, is `sample_basket.html`.
 
-Still unknown, and needing one real paid booking to settle:
+## First real booking (2026-12-08, ticket 11)
+One court (Court 1, Thu 10 Dec 14:00, £14.30, booking 540675) booked with tap-to-book from the site and paid by the owner.
+- **Paying from another browser works.** The Edge Function made the basket and the payment link at 23:30:57 UTC. The owner opened the link in their own browser, paid by card, and landed on `/payment/callback.aspx`, which redirected to `/payment/success.aspx?fdCourseBookingId=…&fdHeyCentricTransactionId=…`: "Payment Successful", with reference `SAPAS-<booking number>`. That browser was signed in to Camden Active as the same account; a browser not signed in wasn't tried.
+- **The booking is the account's.** It then appeared in the account's My Bookings, with a "Successful booking SAPAS-540675" notification and a receipt email. Its "Booking Date" was 23:37 London, the time of payment rather than of the hold.
+- **An unpaid hold is invisible to the account.** While the hold was waiting for payment, the owner signed in to Camden Active in another browser: the basket was empty, My Bookings didn't list it and Outstanding Charges were empty. Either the basket belongs to the session that made it, or "Proceed to payment" had already moved it out of the basket; this run can't tell which. Either way, the payment link (on the site and by Telegram) is the only way to pay a hold the system made.
+- **The hold was in place once the link existed.** Two minutes after Book, all three courts' pages showed 14:00 as booked, where the 23:17 scan had one free. Since a tap fills the basket and presses "Proceed to payment" seconds apart, this run doesn't show whether the hold starts at the basket or at "Proceed to payment". It only matters for a run that fails between the two.
+- **The payment status lookup works without a session.** `GET https://pay.camden.heycentric.io/api/v1/portal/payments/external/<booking number>/status`, sent with no cookies a minute after payment, returned 200 `{"status":"COMPLETED"}` (saved as `sample_payment_status_completed.json`). Before payment the recording got 404 "payment-not-found". What it returns once a link has expired unpaid is untested.
+
+Still unknown:
 - Whether the hold starts when the slot enters the basket or at "Proceed to payment". The logger saw frees cluster about 45 minutes after a slot was taken, with a smaller cluster at 5–10 minutes.
-- Whether a payment link made by one session can be paid from another browser, and whether the return to `callback.aspx` needs the session that made the basket.
-- Whether the basket belongs to the account or to the session.
+- Whether the return to `callback.aspx` works in a browser not signed in to Camden Active.
+- What the status lookup returns for an expired, unpaid link.
 
 ## Prior art
 No existing tool targets Camden Active. ClubSpark watchers such as https://github.com/pdd27673/10s-court-monitor are useful only as models for alerting.
