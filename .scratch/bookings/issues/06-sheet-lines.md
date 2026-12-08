@@ -4,7 +4,7 @@
 
 **Blocked by:** 04, 05
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] ~~`sheet_lines()` groups bookings by date, hour and payer, with courts in ascending order joined as "2 & 3"~~ `sheet_lines()` returns one line per booking (one court, one hour), decided with the owner on 2026-12-08; see Comments
 - [x] The system writes `date`, `time`, `court`, `paid_by` and each matching player's tick box, and never writes `players`, `cost_player`, `notes` or any column it doesn't recognise
@@ -16,7 +16,7 @@
 - [x] Dates and times land as real dates and times whatever the sheet's locale
 - [x] Sheet writes use the same pending, retry and stuck-notice mechanism as calendar invites
 - [x] SQL tests cover the ~~grouping~~ lines and amounts; `planSheet` is tested as a pure function for append, find-by-old-key, ticks, cost, unknown players and untouched columns
-- [ ] Checked by hand: a test booking appears in the sheet as a real date and time; changing its players updates the ticks; correcting it moves the line; calling it off leaves the line
+- [x] Checked by hand: a test booking appears in the sheet as a real date and time; changing its players updates the ticks; correcting it moves the line; calling it off leaves the line
 
 ## Comments
 
@@ -72,3 +72,8 @@
   - `cost`, `players` and `cost_player` are calculated: the new lines got 14.30, 1 and 14.30 without the system writing them. When tap-to-book starts writing `cost`, check that this doesn't overwrite the formula.
   - `date` and `time` have no column type, so the type warning can't fire; new rows take the date and time format of the row above. `court` is a Text column.
 - **For the owner:** delete the two stray lines at the bottom of the summary tab (rows 198–199) by hand. They aren't managed and nothing will touch them.
+
+**2026-12-08:** Checked by hand by the owner, with the two test bookings (Wed 9 Dec, Court 2, 14:00 and 15:00).
+- Both lines were in the `bookings` table, and the stray lines on the summary tab were where the readout said.
+- Changing the players updated the ticks on the same two lines. Changing the hour moved the same two lines to the new times; no line was added.
+- Calling off left both lines as they were. The owner asked why: by user story 17, the court was paid for and Camden doesn't refund, so the line keeps its cost in the split. The owner deletes test lines by hand.
