@@ -4,7 +4,7 @@
 
 **Blocked by:** 05
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 **Why not call off and record again:** that works for calendar invites, but it loses the players, payer and note, which the owner must choose again. Once ticket 06 ships, it would also leave a wrong line in the sheet, because a called-off booking's line is left as it is. A correction is a fix to what was recorded, not a game that didn't happen.
 
@@ -41,3 +41,7 @@
 - **`api`:** redeployed with `verify_jwt` off. An unsigned `PATCH /bookings` gets 401 `signed_out`.
 - **Site:** `main` fast-forwarded to `bookings` and pushed, so Pages publishes the new Change form.
 - **Still open:** the hand check, above.
+
+**2026-12-08:** Checked by hand by the owner, with the test player Jacopo Test, on a booking for Wed 9 Dec 12:00–14:00 on Court 1.
+- The Change form showed the date, hours and courts, filled in from the line. The first load showed the old form, because Pages lets browsers keep a file for 10 minutes; a hard reload fixed it.
+- Moving it to another hour and court, and then to another date, updated the calendar invite in place: nothing was withdrawn and no second calendar invite arrived.
