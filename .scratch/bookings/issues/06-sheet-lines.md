@@ -63,3 +63,12 @@
 - **First run:** `POST /sync` as the owner, with a session signed from `SESSION_SECRET`, answered `sheet: synced` with no warnings. So the table was found, its `date` and `time` columns are Date and Time columns, and "Jacopo" has a column. `sheet_line` now holds the two test bookings' lines (Court 2, 14:00 and 15:00, `paid_by` Jacopo).
 - **Site:** `main` fast-forwarded to `bookings` and pushed; Pages published and serves the sheet notices, and CI passed.
 - **Still open:** the hand check, above. Start from the two test lines: check they're inside the `bookings` table with real dates and times and Jacopo ticked, then change, correct and call off as described, and delete them by hand at the end.
+
+**2026-12-08:** The first lines went to the wrong tab, and are fixed.
+- **What happened:** the owner couldn't find the two test lines. A temporary owner-only readout of the sheet, deployed and removed again, showed them on the **summary** tab, rows 198–199. `appendCells` with the table's `tableId` wrote to the first tab instead, although Google's reference says `tableId` takes precedence over `sheetId`. The tests' fake Google couldn't catch this.
+- **Fix** (`e0d9be9`): a new line goes in the table's first blank row; otherwise rows are inserted right below the table, formatted like the row above (`insertDimension`, `inheritFromBefore`), and the table is stretched over them (`updateTable`). Then its cells are written one by one, as for existing lines.
+- **Production:** the two lines' `sheet_line` rows were forgotten and the sheet marked pending, then `POST /sync` as the owner wrote them again. The readout confirmed rows 10 and 11 of `bookings`, inside the table (now rows 1–11), reading `09/12/2026`, `14:00`, `2`, `Jacopo`, with Jacopo ticked.
+- **Learned about the sheet:**
+  - `cost`, `players` and `cost_player` are calculated: the new lines got 14.30, 1 and 14.30 without the system writing them. When tap-to-book starts writing `cost`, check that this doesn't overwrite the formula.
+  - `date` and `time` have no column type, so the type warning can't fire; new rows take the date and time format of the row above. `court` is a Text column.
+- **For the owner:** delete the two stray lines at the bottom of the summary tab (rows 198–199) by hand. They aren't managed and nothing will touch them.
