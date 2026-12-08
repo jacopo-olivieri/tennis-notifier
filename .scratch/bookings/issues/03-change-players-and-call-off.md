@@ -66,3 +66,8 @@
     - The housekeep tests stay beside the other booking-change tests.
     - Soft-deleting players goes beyond the spec's data model. It is the smallest way to keep a deleted payer as the payer. A deleted player's name and email stay until 30 days after their last booking.
   - For the owner: bookings are cleared 30 days after their hour *starts*. User Story 51 says "after they are played", which would be an hour later.
+
+**2026-12-08:** Live.
+- The owner ran the migration in the SQL editor. All nine of its functions in production match the reviewed file.
+- `api` was redeployed with `verify_jwt` off. An unsigned `PATCH /bookings` or `POST /bookings/call-off` now gets 401 `signed_out`, and an unknown route still gets 404.
+- Main was pushed so Pages publishes Change, Call off and the new-player fields.
