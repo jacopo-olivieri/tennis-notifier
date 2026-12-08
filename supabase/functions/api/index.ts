@@ -27,7 +27,8 @@ function json(body: unknown, status = 200): Response {
 async function rpc(fn: string, args: Record<string, unknown>): Promise<unknown> {
   const { data, error } = await db.rpc(fn, args);
   // The SQLSTATE goes with the error, so a caller can tell a refusal from a failure.
-  if (error) throw Object.assign(new Error(`${fn}: ${error.message}`), { code: error.code });
+  // So does the bare message, which a refusal words for the owner.
+  if (error) throw Object.assign(new Error(`${fn}: ${error.message}`), { code: error.code, sqlMessage: error.message });
   return data;
 }
 
@@ -100,6 +101,8 @@ async function saveWatches(req: Request): Promise<Response> {
 // DELETE /members/:id and DELETE /invites/:id → {}.
 // GET /players → [{id, name, email}]; POST /players and PATCH /players/:id {name, email}
 // → the player, or 404 for one that's gone; DELETE /players/:id → {}.
+// POST /bookings → {warnings, state}, or 409 {error: "refused", message} for a slot that
+// has started or is already booked (SQLSTATE 55000).
 async function asOwner(req: Request, act: (ownerId: number) => Promise<unknown>): Promise<Response> {
   const memberId = await signedIn(req);
   if (memberId === null || !await rpc("member_state", { member_id: memberId })) {
@@ -111,6 +114,7 @@ async function asOwner(req: Request, act: (ownerId: number) => Promise<unknown>)
   } catch (e) {
     const code = (e as { code?: string }).code ?? "";
     if (code === "42501") return json({ error: "owner_only" }, 403);
+    if (code === "55000") return json({ error: "refused", message: (e as { sqlMessage?: string }).sqlMessage }, 409);
     if (/^2[23]/.test(code)) return json({ error: "bad_request" }, 400);
     throw e;
   }
@@ -128,6 +132,20 @@ async function savePlayer(req: Request, ownerId: number, playerId: number | null
   return saved ?? json({ error: "not_found" }, 404);
 }
 
+// Records bookings made by hand. The body is {slots: [{court, date, hour}], players: [ids],
+// paid_by: id | null, note}. A body that isn't one is sent on with no slots, so
+// record_bookings still refuses a non-owner (403) before the data (400).
+async function recordBookings(req: Request, ownerId: number): Promise<unknown> {
+  const body = await req.json().catch(() => null);
+  const ok = Array.isArray(body?.slots) && Array.isArray(body?.players ?? []) &&
+    (body.paid_by == null || Number.isInteger(body.paid_by)) && (body.note == null || typeof body.note === "string");
+  const result = await rpc("record_bookings", {
+    owner_id: ownerId, slots: ok ? body.slots : null, players: ok ? body.players ?? [] : null,
+    paid_by: ok ? body.paid_by ?? null : null, note: ok ? body.note ?? null : null,
+  }) as { warnings: unknown[] };
+  return { warnings: result.warnings, state: await rpc("member_state", { member_id: ownerId }) };
+}
+
 function ownerRoute(req: Request, route: string): Promise<Response> | null {
   if (route === "GET /members") {
     return asOwner(req, async (ownerId) => ({
@@ -138,6 +156,7 @@ function ownerRoute(req: Request, route: string): Promise<Response> | null {
   if (route === "POST /invites") return asOwner(req, (ownerId) => rpc("create_invite", { owner_id: ownerId }));
   if (route === "GET /players") return asOwner(req, (ownerId) => rpc("list_players", { owner_id: ownerId }));
   if (route === "POST /players") return asOwner(req, (ownerId) => savePlayer(req, ownerId, null));
+  if (route === "POST /bookings") return asOwner(req, (ownerId) => recordBookings(req, ownerId));
   const [, playerId] = route.match(/^PATCH \/players\/(\d+)$/) ?? [];
   if (playerId) return asOwner(req, (ownerId) => savePlayer(req, ownerId, Number(playerId)));
   const [, resource, id] = route.match(/^DELETE \/(members|invites|players)\/(\d+)$/) ?? [];

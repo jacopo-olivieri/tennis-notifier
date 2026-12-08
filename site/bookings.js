@@ -1,6 +1,8 @@
 // The Bookings tab: pure helpers, so `deno test` covers them. The owner's player list
 // lives here; the server refuses the same bad names and addresses (players migration).
 
+import { dayLabel, hh } from "./watches.js";
+
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
 // The add or edit form's fields as a request body, {player: {name, email}}, or {error}.
@@ -9,4 +11,64 @@ export function playerForm(name, email) {
   if (!player.name) return { error: "Give the player a name." };
   if (player.email && !EMAIL.test(player.email)) return { error: `"${player.email}" isn't an email address.` };
   return { player };
+}
+
+// Upcoming bookings ({court, date, hour, players, note, paid_by?} from GET /state) as the
+// lines the tab shows, in date and time order. Bookings on the same date with the same
+// players, note and payer merge: first side-by-side courts at one hour, then back-to-back
+// hours with the same courts. Hours on different courts stay apart, so a line never names
+// a court that isn't booked for all of its hours. Each line is {label, date, start, end,
+// courts, players, note, paid_by, bookings}, e.g. "Thu 12 Nov 15:00–17:00 · Courts 2 & 3".
+export function bookingLines(bookings) {
+  const groupOf = x => JSON.stringify([x.date, x.players, x.note, x.paid_by]);
+  const hours = new Map(); // one per group and hour, with its bookings
+  for (const x of bookings) {
+    const key = `${groupOf(x)}|${x.hour}`;
+    if (!hours.has(key)) hours.set(key, { ...x, group: groupOf(x), start: x.hour, end: x.hour + 1, bookings: [] });
+    hours.get(key).bookings.push(x);
+  }
+  const lines = [];
+  for (const h of [...hours.values()].sort((a, b) => a.start - b.start)) {
+    h.courts = h.bookings.map(x => x.court).sort((a, b) => a - b);
+    const last = lines.findLast(l => l.group === h.group);
+    if (last && last.end === h.start && String(last.courts) === String(h.courts)) {
+      last.end = h.end;
+      last.bookings.push(...h.bookings);
+    } else lines.push(h);
+  }
+  return lines
+    .sort((a, b) => a.date.localeCompare(b.date) || a.start - b.start || a.courts[0] - b.courts[0])
+    .map(l => {
+      const time = l.end - l.start > 1 ? `${hh(l.start)}–${hh(l.end)}` : hh(l.start);
+      const where = l.courts.length > 1 ? `Courts ${l.courts.join(" & ")}` : `Court ${l.courts[0]}`;
+      return {
+        label: `${dayLabel(l.date)} ${time} · ${where}`, date: l.date, start: l.start, end: l.end, courts: l.courts,
+        players: l.players, note: l.note, paid_by: l.paid_by, bookings: l.bookings,
+      };
+    });
+}
+
+const slotText = s => `Court ${s.court} at ${hh(s.hour)} on ${dayLabel(s.date)}`;
+
+// The record-a-booking form's choices ({date, hours, courts, players, paid_by, note}) as
+// the body of POST /bookings: one slot per court and hour, in time then court order.
+// {error} for a missing choice, or an hour that has started by `now` ({date, hour} in
+// London), which the server would refuse anyway.
+export function bookingRequest({ date, hours, courts, players, paid_by, note }, now) {
+  if (!date) return { error: "Choose a date." };
+  if (!hours.length) return { error: "Choose at least one hour." };
+  if (!courts.length) return { error: "Choose at least one court." };
+  const byNumber = (a, b) => a - b;
+  const started = [...hours].sort(byNumber).find(h => date < now.date || (date === now.date && h <= now.hour));
+  if (started !== undefined) return { error: `${hh(started)} on ${dayLabel(date)} has already started.` };
+  const slots = [...hours].sort(byNumber).flatMap(hour => [...courts].sort(byNumber).map(court => ({ court, date, hour })));
+  return { body: { slots, players, paid_by, note: note.trim() || null } };
+}
+
+// What the owner is told when POST /bookings saved slots the latest check shows free.
+export function freeWarning(warnings) {
+  if (!warnings.length) return "";
+  const listed = warnings.map(slotText);
+  const all = listed.length > 1 ? `${listed.slice(0, -1).join(", ")} and ${listed.at(-1)}` : listed[0];
+  return `Saved, but the latest check shows ${all} as free. Check you have the right court and date.`;
 }

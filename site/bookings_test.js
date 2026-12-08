@@ -1,5 +1,5 @@
 import { assertEquals } from "jsr:@std/assert@1";
-import { playerForm } from "./bookings.js";
+import { bookingLines, bookingRequest, freeWarning, playerForm } from "./bookings.js";
 
 Deno.test("a player form becomes a trimmed name and address", () => {
   assertEquals(playerForm(" Anna ", " anna@example.com "), { player: { name: "Anna", email: "anna@example.com" } });
@@ -17,4 +17,104 @@ Deno.test("an address that isn't one is caught before it's sent", () => {
   for (const email of ["anna", "anna@example", "anna smith@example.com"]) {
     assertEquals(playerForm("Anna", email), { error: `"${email}" isn't an email address.` });
   }
+});
+
+// --- merging bookings into lines -------------------------------------------------
+
+const b = (court, date, hour, players = ["Anna", "Bob"], extra = {}) => ({ court, date, hour, players, note: null, ...extra });
+const labels = bookings => bookingLines(bookings).map(l => l.label);
+
+Deno.test("one booking is one line", () => {
+  assertEquals(bookingLines([b(2, "2026-11-12", 15)]), [{
+    label: "Thu 12 Nov 15:00 · Court 2", date: "2026-11-12", start: 15, end: 16, courts: [2],
+    players: ["Anna", "Bob"], note: null, paid_by: undefined, bookings: [b(2, "2026-11-12", 15)],
+  }]);
+});
+
+Deno.test("side-by-side courts with the same players are one line", () => {
+  assertEquals(labels([b(2, "2026-11-12", 15), b(3, "2026-11-12", 15)]), ["Thu 12 Nov 15:00 · Courts 2 & 3"]);
+});
+
+Deno.test("back-to-back hours with the same players are one line", () => {
+  assertEquals(labels([b(2, "2026-11-12", 15), b(2, "2026-11-12", 16), b(2, "2026-11-12", 17)]),
+    ["Thu 12 Nov 15:00–18:00 · Court 2"]);
+});
+
+Deno.test("two courts for two hours are one line", () => {
+  assertEquals(labels([b(2, "2026-11-12", 15), b(3, "2026-11-12", 15), b(2, "2026-11-12", 16), b(3, "2026-11-12", 16)]),
+    ["Thu 12 Nov 15:00–17:00 · Courts 2 & 3"]);
+});
+
+Deno.test("different players at the same hour stay apart", () => {
+  assertEquals(labels([b(2, "2026-11-12", 15), b(3, "2026-11-12", 15, ["Cy", "Di"])]),
+    ["Thu 12 Nov 15:00 · Court 2", "Thu 12 Nov 15:00 · Court 3"]);
+});
+
+Deno.test("hours with a gap between them stay apart", () => {
+  assertEquals(labels([b(2, "2026-11-12", 15), b(2, "2026-11-12", 17)]),
+    ["Thu 12 Nov 15:00 · Court 2", "Thu 12 Nov 17:00 · Court 2"]);
+});
+
+Deno.test("back-to-back hours on different courts stay apart, so a line never claims a court it lacks", () => {
+  assertEquals(labels([b(2, "2026-11-12", 15), b(3, "2026-11-12", 15), b(2, "2026-11-12", 16)]),
+    ["Thu 12 Nov 15:00 · Courts 2 & 3", "Thu 12 Nov 16:00 · Court 2"]);
+});
+
+Deno.test("the same hour on different dates stays apart", () => {
+  assertEquals(labels([b(2, "2026-11-12", 15), b(2, "2026-11-13", 15)]),
+    ["Thu 12 Nov 15:00 · Court 2", "Fri 13 Nov 15:00 · Court 2"]);
+});
+
+Deno.test("a different note or payer keeps bookings apart", () => {
+  assertEquals(labels([b(2, "2026-11-12", 15), b(3, "2026-11-12", 15, ["Anna", "Bob"], { note: "balls" })]).length, 2);
+  assertEquals(labels([b(2, "2026-11-12", 15, [], { paid_by: "Anna" }), b(3, "2026-11-12", 15, [], { paid_by: null })]).length, 2);
+});
+
+Deno.test("bookings with no players merge like any others", () => {
+  assertEquals(labels([b(1, "2026-11-12", 9, []), b(1, "2026-11-12", 10, [])]), ["Thu 12 Nov 09:00–11:00 · Court 1"]);
+});
+
+Deno.test("lines come in date and time order", () => {
+  assertEquals(labels([b(1, "2026-11-13", 9), b(1, "2026-11-12", 18, ["Cy"]), b(3, "2026-11-12", 10)]),
+    ["Thu 12 Nov 10:00 · Court 3", "Thu 12 Nov 18:00 · Court 1", "Fri 13 Nov 09:00 · Court 1"]);
+});
+
+// --- the record-a-booking form ------------------------------------------------------
+
+const NOW = { date: "2026-11-12", hour: 14 };
+const form = (over = {}) => ({ date: "2026-11-12", hours: [16, 15], courts: [3, 2], players: [7], paid_by: null, note: "", ...over });
+
+Deno.test("each chosen court at each chosen hour becomes a slot, with the players, payer and note", () => {
+  assertEquals(bookingRequest(form({ paid_by: 7, note: " bring balls " }), NOW), {
+    body: {
+      slots: [
+        { court: 2, date: "2026-11-12", hour: 15 }, { court: 3, date: "2026-11-12", hour: 15 },
+        { court: 2, date: "2026-11-12", hour: 16 }, { court: 3, date: "2026-11-12", hour: 16 },
+      ],
+      players: [7], paid_by: 7, note: "bring balls",
+    },
+  });
+});
+
+Deno.test("no players, the owner paying and no note are all fine", () => {
+  assertEquals(bookingRequest(form({ hours: [15], courts: [1], players: [] }), NOW), {
+    body: { slots: [{ court: 1, date: "2026-11-12", hour: 15 }], players: [], paid_by: null, note: null },
+  });
+});
+
+Deno.test("the form needs a date, an hour and a court", () => {
+  assertEquals(bookingRequest(form({ date: "" }), NOW), { error: "Choose a date." });
+  assertEquals(bookingRequest(form({ hours: [] }), NOW), { error: "Choose at least one hour." });
+  assertEquals(bookingRequest(form({ courts: [] }), NOW), { error: "Choose at least one court." });
+});
+
+Deno.test("an hour that has started is caught before it's sent", () => {
+  assertEquals(bookingRequest(form({ hours: [14, 15] }), NOW), { error: "14:00 on Thu 12 Nov has already started." });
+  assertEquals(bookingRequest(form({ date: "2026-11-11", hours: [20] }), NOW), { error: "20:00 on Wed 11 Nov has already started." });
+});
+
+Deno.test("the warning names each slot the latest check shows free", () => {
+  assertEquals(freeWarning([]), "");
+  assertEquals(freeWarning([{ court: 2, date: "2026-11-12", hour: 15 }, { court: 3, date: "2026-11-12", hour: 15 }]),
+    "Saved, but the latest check shows Court 2 at 15:00 on Thu 12 Nov and Court 3 at 15:00 on Thu 12 Nov as free. Check you have the right court and date.");
 });
