@@ -44,8 +44,8 @@ Deno.test("a normal page and login: two requests, 2 s apart, the login keeping t
 
   const report = await checkCamdenLogin(OWNER, camden.fetchFn, camden.sleep);
 
-  assertEquals(report.page.answer, "normal");
-  assertEquals(report.login?.answer, "normal");
+  assertEquals(report.page.outcome, "normal");
+  assertEquals(report.login?.outcome, "normal");
   assertEquals(camden.calls.map((c) => `${c.method} ${new URL(c.url).pathname}`), [
     "GET /courses/detail/171/lincoln-s-inn-fields-tennis-court-1/",
     "POST /api/security/login/",
@@ -53,6 +53,7 @@ Deno.test("a normal page and login: two requests, 2 s apart, the login keeping t
   assertEquals(camden.pauses, [2000]);
   const login = camden.calls[1];
   assertEquals(login.headers.get("Cookie"), "RTSI=abc; __cf_bm=xyz");
+  assertEquals(login.headers.get("Content-Type"), "application/json");
   assertEquals(JSON.parse(login.body!).userName, "owner@example.com");
   assertEquals(JSON.parse(login.body!).password, "hunter2");
 });
@@ -66,7 +67,7 @@ Deno.test("a Cloudflare challenge on the court page: challenged, and no login is
   const report = await checkCamdenLogin(OWNER, camden.fetchFn, camden.sleep);
 
   assertEquals(report, {
-    page: { answer: "challenged", status: 403, detail: "Cloudflare asked for a browser challenge." },
+    page: { outcome: "challenged", status: 403, detail: "Cloudflare asked for a browser challenge." },
     login: null,
   });
   assertEquals(camden.calls.length, 1);
@@ -81,7 +82,7 @@ Deno.test("a blocked court page: refused, with what Cloudflare said, and no logi
   const report = await checkCamdenLogin(OWNER, camden.fetchFn, camden.sleep);
 
   assertEquals(report, {
-    page: { answer: "refused", status: 403, detail: "Attention Required! | Cloudflare" },
+    page: { outcome: "refused", status: 403, detail: "Attention Required! | Cloudflare" },
     login: null,
   });
 });
@@ -92,7 +93,7 @@ Deno.test("a court page without the court's hours: refused, since it isn't the p
   const report = await checkCamdenLogin(OWNER, camden.fetchFn, camden.sleep);
 
   assertEquals(report, {
-    page: { answer: "refused", status: 200, detail: "The page had no court hours: Maintenance" },
+    page: { outcome: "refused", status: 200, detail: "The page had no court hours: Maintenance" },
     login: null,
   });
 });
@@ -103,7 +104,7 @@ Deno.test("a login Camden turns down: refused, with Camden's own answer", async 
   const report = await checkCamdenLogin(OWNER, camden.fetchFn, camden.sleep);
 
   assertEquals(report.login, {
-    answer: "refused",
+    outcome: "refused",
     status: 200,
     detail: '{"isLoggedIn":false,"message":"Invalid username or password"}',
   });
@@ -114,7 +115,7 @@ Deno.test("a challenged login: challenged", async () => {
 
   const report = await checkCamdenLogin(OWNER, camden.fetchFn, camden.sleep);
 
-  assertEquals(report.login, { answer: "challenged", status: 403, detail: "Cloudflare asked for a browser challenge." });
+  assertEquals(report.login, { outcome: "challenged", status: 403, detail: "Cloudflare asked for a browser challenge." });
 });
 
 Deno.test("a login answered with a page instead of JSON: refused, with the page's title", async () => {
@@ -122,7 +123,7 @@ Deno.test("a login answered with a page instead of JSON: refused, with the page'
 
   const report = await checkCamdenLogin(OWNER, camden.fetchFn, camden.sleep);
 
-  assertEquals(report.login, { answer: "refused", status: 403, detail: "Attention Required! | Cloudflare" });
+  assertEquals(report.login, { outcome: "refused", status: 403, detail: "Attention Required! | Cloudflare" });
 });
 
 Deno.test("no answer: the page's timeout is reported, and the login's", async () => {
@@ -132,11 +133,11 @@ Deno.test("no answer: the page's timeout is reported, and the login's", async ()
 
   const pageless = fakeCamden(timeout);
   assertEquals(await checkCamdenLogin(OWNER, pageless.fetchFn, pageless.sleep), {
-    page: { answer: "no_answer", detail: "TimeoutError: Signal timed out." },
+    page: { outcome: "no_answer", detail: "TimeoutError: Signal timed out." },
     login: null,
   });
 
   const loginless = fakeCamden(page(), timeout);
   const report = await checkCamdenLogin(OWNER, loginless.fetchFn, loginless.sleep);
-  assertEquals(report.login, { answer: "no_answer", detail: "TimeoutError: Signal timed out." });
+  assertEquals(report.login, { outcome: "no_answer", detail: "TimeoutError: Signal timed out." });
 });

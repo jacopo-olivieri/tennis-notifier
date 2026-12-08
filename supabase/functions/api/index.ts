@@ -244,7 +244,9 @@ async function camdenCheck(ownerId: number): Promise<unknown> {
   await rpc("list_players", { owner_id: ownerId });
   const username = Deno.env.get("CAMDEN_USERNAME") ?? "";
   const password = Deno.env.get("CAMDEN_PASSWORD") ?? "";
-  if (!username || !password) return { error: "Camden Active isn't set up yet: run scripts/camden.sh." };
+  if (!username || !password) {
+    return { error: "not_set_up", message: "Camden Active isn't set up yet: run scripts/camden.sh." };
+  }
   return checkCamdenLogin({ username, password });
 }
 

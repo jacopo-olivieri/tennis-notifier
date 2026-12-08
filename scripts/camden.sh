@@ -187,7 +187,9 @@ finish() {
 # Ticket 07: Camden Active login from the server. Sets the owner's Camden Active username
 # and password as secrets of the `api` Edge Function, redeploys it, then runs the
 # owner-only check (GET /camden): one court page and one login, about 2 seconds apart,
-# from Supabase's servers. It never touches the basket.
+# from Supabase's servers. It never touches the basket. The full run first makes the same
+# two requests from this Mac, so a refusal of the cloud host can be told from a refusal
+# of the username, password or request.
 #
 #   scripts/camden.sh          set the username and password, then check
 #   scripts/camden.sh check    the owner-only check alone
@@ -199,7 +201,7 @@ cd "$(git rev-parse --show-toplevel)"
 
 MODE="${1:-all}"
 case "$MODE" in
-  all) TOTAL_STAGES=3 ;;
+  all) TOTAL_STAGES=4 ;;
   check) TOTAL_STAGES=2 ;;
   *) echo "Usage: scripts/camden.sh [check]" >&2; exit 1 ;;
 esac
@@ -268,20 +270,32 @@ try:
 except ValueError:
     print("  ✗ No report from the Edge Function: " + sys.argv[1][:300]); sys.exit(1)
 if "error" in report:
-    print("  ✗ " + str(report["error"])); sys.exit(1)
+    print("  ✗ " + str(report.get("message") or report["error"])); sys.exit(1)
 names = {"normal": "answered normally", "challenged": "challenged", "refused": "refused", "no_answer": "gave no answer"}
 ok = True
 for step, label in (("page", "Court page"), ("login", "Login")):
     a = report.get(step)
     if a is None:
         print(f"  · {label}: not tried"); ok = False; continue
-    mark = "✓" if a["answer"] == "normal" else "✗"
-    ok = ok and a["answer"] == "normal"
+    mark = "✓" if a["outcome"] == "normal" else "✗"
+    ok = ok and a["outcome"] == "normal"
     status = " (HTTP %s)" % a["status"] if a.get("status") is not None else ""
     detail = ": " + a["detail"] if a.get("detail") else ""
-    print("  %s %s: %s%s%s" % (mark, label, names.get(a["answer"], a["answer"]), status, detail))
+    print("  %s %s: %s%s%s" % (mark, label, names.get(a["outcome"], a["outcome"]), status, detail))
 sys.exit(0 if ok else 1)
 ' "$1"
+}
+
+# home_check: the same check from this Mac, with the username and password just typed.
+# Returns 1 unless Camden answered both requests normally.
+home_check() {
+  local report
+  report=$(CAMDEN_USERNAME="$CAMDEN_USERNAME" CAMDEN_PASSWORD="$CAMDEN_PASSWORD" npx -y deno eval --quiet '
+    import { checkCamdenLogin } from "./supabase/functions/api/camden.ts";
+    console.log(JSON.stringify(await checkCamdenLogin({
+      username: Deno.env.get("CAMDEN_USERNAME")!, password: Deno.env.get("CAMDEN_PASSWORD")!,
+    })));')
+  describe "$report"
 }
 
 # owner_check: GET /camden as the owner, with a session signed by the real session code,
@@ -314,16 +328,30 @@ pause
 
 if [[ "$MODE" == all ]]; then
   # ── Secrets ──────────────────────────────────────────────────────────────
-  stage "Supabase: the api function's Camden Active secrets"
+  stage "Your Camden Active username and password"
   say "The username and password you log in to camdenactive.camden.gov.uk with."
   say "They go only to the Edge Function's secrets: not to $ENV_FILE, GitHub or the database."
   CAMDEN_USERNAME=""; CAMDEN_PASSWORD=""
   until [[ -n "$CAMDEN_USERNAME" ]]; do
-    printf '  %sCamden Active username:%s ' "$BOLD" "$RESET"; read -r CAMDEN_USERNAME || true
+    printf '  %sCamden Active username:%s ' "$BOLD" "$RESET"; IFS= read -r CAMDEN_USERNAME || true
   done
   until [[ -n "$CAMDEN_PASSWORD" ]]; do
-    printf '  %sCamden Active password (hidden):%s ' "$BOLD" "$RESET"; read -rs CAMDEN_PASSWORD || true; printf '\n'
+    printf '  %sCamden Active password (hidden):%s ' "$BOLD" "$RESET"; IFS= read -rs CAMDEN_PASSWORD || true; printf '\n'
   done
+  pause
+
+  # ── From home ────────────────────────────────────────────────────────────
+  stage "The same check from this Mac, for comparison"
+  say "One court page, then one login, about 2 seconds apart. The basket is never touched."
+  if home_check; then
+    HOME_OK=1
+  else
+    HOME_OK=0
+    warn "Camden didn't log you in from here either, so the cloud check would tell nothing."
+    say "Check the username and password on camdenactive.camden.gov.uk, then run this again."
+    say "If they're right, the request itself needs fixing (see ticket 07): tell the agent."
+    confirm "Set the secrets and check from the server anyway?" || { finish; exit 1; }
+  fi
   supabase_login
   set_function_secrets CAMDEN_USERNAME "$CAMDEN_USERNAME" CAMDEN_PASSWORD "$CAMDEN_PASSWORD"
   unset CAMDEN_USERNAME CAMDEN_PASSWORD
@@ -337,9 +365,10 @@ stage "The owner-only check"
 say "One court page, then one login, about 2 seconds apart. The basket is never touched."
 if owner_check; then
   say "Camden answers Supabase's servers: the booking run can live in the Edge Function."
-else
-  say "Camden didn't answer normally. Run this again once later before deciding, since"
-  say "Cloudflare's scoring varies; a second refusal means the GitHub Actions fallback."
+elif [[ "${HOME_OK:-1}" == 1 ]]; then
+  say "Camden answers from home but not from Supabase's servers. Run scripts/camden.sh check"
+  say "once more later, since Cloudflare's scoring varies. A second time means the GitHub"
+  say "Actions fallback."
 fi
 say "Copy the lines above (they hold no password) into ticket 07."
 pause "Press Enter to finish"

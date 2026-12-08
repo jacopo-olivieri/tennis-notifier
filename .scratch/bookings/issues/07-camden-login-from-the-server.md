@@ -28,6 +28,16 @@
   - The values go to the CLI through a temporary env file, single-quoted so `#`, spaces and `$` are taken literally. A password with a `'` is double-quoted with escapes. If the login comes back refused with a password you know is right, suspect this quoting first.
 - **Tests:** `camden_test.ts` runs the check against a fake Camden: a normal run, a challenged or blocked page, refused and challenged logins, and timeouts.
 - **Found while testing:** Camden's normal court page loads `/cdn-cgi/challenge-platform/`, so that script alone isn't a sign of a challenge.
-- **Still to do, by the owner:** run `scripts/camden.sh` in a terminal, then paste its two result lines here. The decision follows from them:
-  - **Both normal:** the booking run goes in the Edge Function.
-  - **Challenged or refused twice, at different times:** the GitHub Actions `hold` fallback, with the link delivered by Telegram.
+- **Still to do, by the owner:** run `scripts/camden.sh` in a terminal.
+  - It checks from the Mac first, then from the Edge Function, and prints two lines for each. Paste all four here. They hold no password.
+  - The decision follows from the Edge Function's lines:
+    - **Both normal:** the booking run goes in the Edge Function.
+    - **The page or the login challenged, refused or unanswered from the Edge Function but normal from the Mac, twice at different times:** the GitHub Actions `hold` fallback, with the link delivered by Telegram. Run `scripts/camden.sh check` for the second try.
+    - **Login refused from the Mac too:** this says nothing about the cloud host. Check the username and password. If they're right, the request needs the recording's other fields; fix that before deciding.
+  - Then record in `docs/research/camden_active_platform.md` what Camden did from the cloud host: its answers, any challenge, and how a refused login is worded. Tick the boxes and set `Status: resolved`.
+
+**2026-12-08, after review:**
+- The wizard now makes the same two requests from the Mac before the Edge Function's. This separates a cloud-host refusal from a wrong password or a malformed request.
+- It reads the username and password with `IFS=`, so leading and trailing spaces survive.
+- The challenge check is now made once for both requests.
+- `GET /camden` without secrets answers `{error: "not_set_up", message}`, like the other routes' error codes.
