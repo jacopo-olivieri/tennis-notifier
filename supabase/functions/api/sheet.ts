@@ -32,9 +32,10 @@ export type Managed = {
 };
 
 // The `bookings` table as read: its header, each column's type where the sheet says
-// (DATE, TIME, BOOLEAN…), and the rows below the header with dates and times as serial
-// numbers.
-export type Table = { header: string[]; types?: (string | undefined)[]; rows: unknown[][] };
+// (DATE, TIME, BOOLEAN…), the rows below the header with dates and times as serial
+// numbers, and how many rows the table holds (`size`; the rows read stop at the last
+// one with anything in it).
+export type Table = { header: string[]; types?: (string | undefined)[]; rows: unknown[][]; size?: number };
 
 export type Cell = number | string | boolean;
 // Cells by column index, counted from the table's first column.
@@ -45,7 +46,7 @@ export type Recorded = Omit<Managed, "state" | "id"> & { id: number | null; book
 
 export type SheetPlan = {
   writes: { row: number; cells: Cells }[]; // row: index into table.rows
-  appends: Cells[];
+  appends: Cells[]; // rows to add below the table, once its blank rows are used up
   deletes: number[]; // rows to delete, last first
   record: Recorded[];
   forget: number[]; // sheet_line ids no longer managed
@@ -90,7 +91,8 @@ function holds(row: unknown[], cols: Record<(typeof KEY_COLUMNS)[number], number
 // - Columns are found by header without regard to case: date, time, court, paid_by, cost,
 //   and one tick box per player, matched to the player's first name. Others are never written.
 // - A managed line is found by the key it was last written under, so a changed date,
-//   hour, court or payer rewrites it. A new line, or one no longer found, is appended.
+//   hour, court or payer rewrites it. A new line, or one no longer found, goes in the
+//   table's first blank row, or in a row added below it.
 // - Every player column is ticked or unticked on a managed line. `cost` is written only
 //   when the system saw the amount and it differs from what was last written.
 // - A called-off booking's line is left as it is and no longer managed; a line whose
@@ -142,6 +144,17 @@ export function planSheet(desired: Line[], table: Table, managed: Managed[], pla
     if (at >= 0) claimed.add(at);
     return at;
   };
+  // A row with nothing in it but unticked boxes is free for a new line.
+  const blank = (i: number) => (table.rows[i] ?? []).every((v) => v === "" || v === false || v == null);
+  const free = () => {
+    for (let i = 0; i < (table.size ?? table.rows.length); i++) {
+      if (!claimed.has(i) && blank(i)) {
+        claimed.add(i);
+        return i;
+      }
+    }
+    return -1;
+  };
 
   const plan: SheetPlan = { writes: [], appends: [], deletes: [], record: [], forget: [], warnings: [] };
   const byBooking = new Map(managed.filter((m) => m.state === "live").map((m) => [m.booking_id, m]));
@@ -153,7 +166,8 @@ export function planSheet(desired: Line[], table: Table, managed: Managed[], pla
     if (l.amount !== null && cost < 0) warnings.add("The sheet has no cost column, so amounts aren't written.");
     if (was && was.content_hash === hash && !costDue) continue;
     const write = { ...cells, ...costDue ? { [cost]: l.amount! } : {} };
-    const at = was ? find(was) : -1;
+    const found = was ? find(was) : -1;
+    const at = found >= 0 ? found : free();
     if (at >= 0) plan.writes.push({ row: at, cells: write });
     else plan.appends.push(write);
     plan.record.push({
@@ -236,37 +250,43 @@ function sheetsApi(config: GoogleConfig, token: string, fetchFn: typeof fetch) {
       const got = await call("GET", `/values/${encodeURIComponent(a1)}?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=SERIAL_NUMBER`);
       return got?.values ?? [];
     },
-    // Applies a plan in one batch, which Sheets applies whole or not at all.
-    async apply({ tableId, range, table }: Found, plan: SheetPlan): Promise<void> {
+    // Applies a plan in one batch, which Sheets applies whole or not at all. New lines go
+    // in rows inserted right below the table, formatted like the row above, and the table
+    // is stretched over them (appendCells with a tableId wrote to the first tab instead).
+    // Every cell is written on its own, so nothing else on a row changes. Deletes go last,
+    // since they shift the rows below.
+    async apply({ tableId, range }: Found, plan: SheetPlan): Promise<void> {
       const at = (row: number) => range.startRowIndex + 1 + row;
-      const requests = [
-        ...plan.writes.flatMap(({ row, cells }) =>
-          Object.entries(cells).map(([col, v]) => ({
-            updateCells: {
-              range: {
-                sheetId: range.sheetId, startRowIndex: at(row), endRowIndex: at(row) + 1,
-                startColumnIndex: range.startColumnIndex + Number(col), endColumnIndex: range.startColumnIndex + Number(col) + 1,
-              },
-              rows: [{ values: [cellData(v)] }],
-              fields: "userEnteredValue",
+      const cellWrites = (sheetRow: number, cells: Cells) =>
+        Object.entries(cells).map(([col, v]) => ({
+          updateCells: {
+            range: {
+              sheetId: range.sheetId, startRowIndex: sheetRow, endRowIndex: sheetRow + 1,
+              startColumnIndex: range.startColumnIndex + Number(col), endColumnIndex: range.startColumnIndex + Number(col) + 1,
             },
-          }))
-        ),
+            rows: [{ values: [cellData(v)] }],
+            fields: "userEnteredValue",
+          },
+        }));
+      const added = plan.appends.length, end = range.endRowIndex;
+      const requests = [
+        ...plan.writes.flatMap(({ row, cells }) => cellWrites(at(row), cells)),
+        ...added
+          ? [
+            {
+              insertDimension: {
+                range: { sheetId: range.sheetId, dimension: "ROWS", startIndex: end, endIndex: end + added },
+                inheritFromBefore: true,
+              },
+            },
+            { updateTable: { table: { tableId, range: { ...range, endRowIndex: end + added } }, fields: "range" } },
+            ...plan.appends.flatMap((cells, k) => cellWrites(end + k, cells)),
+          ]
+          : [],
         // Only the table's cells: anything beside the table on that row stays.
         ...plan.deletes.map((row) => ({
           deleteRange: { range: { ...range, startRowIndex: at(row), endRowIndex: at(row) + 1 }, shiftDimension: "ROWS" },
         })),
-        ...plan.appends.length
-          ? [{
-            appendCells: {
-              tableId,
-              rows: plan.appends.map((cells) => ({
-                values: table.header.map((_, col) => col in cells ? cellData(cells[col]) : {}),
-              })),
-              fields: "userEnteredValue",
-            },
-          }]
-          : [],
       ];
       if (requests.length) await call("POST", ":batchUpdate", { requests });
     },
@@ -284,7 +304,8 @@ async function applySheetRun(run: SheetRun, config: GoogleConfig, rpc: Rpc, fetc
   const found = await api.table();
   let plan: SheetPlan;
   try {
-    plan = planSheet(run.desired, { ...found.table, rows: await api.rows(found) }, run.managed, run.players);
+    const size = found.range.endRowIndex - found.range.startRowIndex - 1;
+    plan = planSheet(run.desired, { ...found.table, rows: await api.rows(found), size }, run.managed, run.players);
   } catch (e) {
     if (e instanceof GoogleTrouble) throw e;
     throw new GoogleTrouble((e as Error).message);

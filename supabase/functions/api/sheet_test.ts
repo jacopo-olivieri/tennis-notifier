@@ -59,6 +59,16 @@ Deno.test("a new line is appended with real dates and times, its court, payer an
   ]);
 });
 
+Deno.test("a new line fills the table's first blank row before any is added", () => {
+  const blank = ["", "", "", "", "", "", "", "", false, false];
+  const rows = [row(THU_15_OCT, 0.625, 1, "Anna"), blank, [], row(THU_15_OCT, 0.625, 3, "Anna")];
+
+  const plan = planSheet([line({ booking_id: 1 }), line({ booking_id: 2, court: 3 }), line({ booking_id: 3, hour: 16 })], table(rows, { size: 6 }), [], PLAYERS);
+
+  assertEquals(plan.writes.map((w) => [w.row, w.cells[COURT], w.cells[TIME]]), [[1, 2, 0.625], [2, 3, 0.625], [4, 2, 16 / 24]]);
+  assertEquals(plan.appends, []);
+});
+
 Deno.test("a line no longer found where it was written is appended again", () => {
   const plan = planSheet([line()], table([row(THU_15_OCT, 0.625, 3, "Anna")]), [managed()], PLAYERS);
 
@@ -261,10 +271,23 @@ Deno.test("a run reads the table, writes the plan in one batch, records it and c
   assertEquals(requests.find((r) => r.updateCells?.rows[0].values[0].userEnteredValue.stringValue === "Bob")?.updateCells.range, {
     sheetId: 42, startRowIndex: 4, endRowIndex: 5, startColumnIndex: 5, endColumnIndex: 6,
   });
-  const append = requests.find((r) => r.appendCells)!.appendCells;
-  assertEquals([append.tableId, append.fields, append.rows[0].values.length], ["tbl1", "userEnteredValue", HEADER.length]);
-  assertEquals(append.rows[0].values[COURT], { userEnteredValue: { numberValue: 3 } });
-  assertEquals(append.rows[0].values[3], {}); // players: the owner's
+  // The new line: a row inserted right below the table (row 6, index 5), formatted like the
+  // one above, the table stretched over it, then its cells written one by one.
+  assertEquals(requests.filter((r) => r.insertDimension || r.updateTable), [
+    {
+      insertDimension: { range: { sheetId: 42, dimension: "ROWS", startIndex: 5, endIndex: 6 }, inheritFromBefore: true },
+    },
+    {
+      updateTable: {
+        table: { tableId: "tbl1", range: { sheetId: 42, startRowIndex: 2, endRowIndex: 6, startColumnIndex: 1, endColumnIndex: 11 } },
+        fields: "range",
+      },
+    },
+  ]);
+  const added = requests.filter((r) => r.updateCells?.range.startRowIndex === 5).map((r) => r.updateCells);
+  assertEquals(added.find((u) => u.range.startColumnIndex === 1 + COURT).rows[0].values[0], { userEnteredValue: { numberValue: 3 } });
+  assertEquals(added.some((u) => u.range.startColumnIndex === 1 + 3), false); // players: the owner's
+  assertEquals(requests.some((r) => r.appendCells), false);
   const recorded = db.calls.find(([fn]) => fn === "record_sheet_sync")![1];
   assertEquals((recorded.lines as { id: number | null }[]).map((l) => l.id), [10, null]);
   assertEquals(db.calls.at(-1), ["mark_synced", { target: "sheet", as_of: 7 }]);
