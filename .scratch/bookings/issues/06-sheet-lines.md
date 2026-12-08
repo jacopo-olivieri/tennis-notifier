@@ -55,3 +55,11 @@
     - Appended lines leave every column the system doesn't fill empty, including `players` and `cost_player`. Sheets tables don't fill formulas down, so if those are per-row formulas the owner fills them in, or makes them whole-column formulas.
 - **Deploy:** apply the migration, deploy `api`, then the site. The first run writes every live booking in the database (up to 30 days back). Before deploying, check production for bookings the owner has already typed into the sheet by hand: those would appear twice, so delete one copy afterwards.
 - **The hand check, for the owner:** record a test booking for a player with a column; check the line shows a real date and time, the court, `paid_by` and the tick. Change its players, then correct its hour, and check the same line changes. Call it off and check the line stays. Then delete the test line by hand.
+
+**2026-12-08:** Deployed, from the agent's session.
+- **Before:** production held two live bookings, the test bookings for Wed 9 Dec on Court 2 at 14:00 and 15:00 (player Jacopo Test, paid by the owner), and two called-off ones. None was typed into the sheet by hand, so the first run makes no duplicates.
+- **Migration:** `20261211000000_sheet_lines.sql` applied to production in one transaction with `supabase db query --remote`. The `sheet` row started pending; only `service_role` may run the new functions (`anon` and `authenticated` can't).
+- **`api`:** redeployed with `verify_jwt` off.
+- **First run:** `POST /sync` as the owner, with a session signed from `SESSION_SECRET`, answered `sheet: synced` with no warnings. So the table was found, its `date` and `time` columns are Date and Time columns, and "Jacopo" has a column. `sheet_line` now holds the two test bookings' lines (Court 2, 14:00 and 15:00, `paid_by` Jacopo).
+- **Site:** `main` fast-forwarded to `bookings` and pushed; Pages published and serves the sheet notices, and CI passed.
+- **Still open:** the hand check, above. Start from the two test lines: check they're inside the `bookings` table with real dates and times and Jacopo ticked, then change, correct and call off as described, and delete them by hand at the end.
