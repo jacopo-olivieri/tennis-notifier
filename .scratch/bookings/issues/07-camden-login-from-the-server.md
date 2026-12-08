@@ -11,3 +11,23 @@
 - [ ] The check makes no more than a handful of requests, spaced about 2 seconds apart, and never touches the basket
 - [ ] The ticket records the outcome and the decision: the Edge Function, or the GitHub Actions fallback with the link delivered by Telegram
 - [ ] The platform notes record what was learned about logging in from a cloud host
+
+## Comments
+
+**2026-12-08:** Built; waiting on the owner's run.
+- **`GET /camden`** is a new owner-only route on the `api` Edge Function. `list_players` refuses anyone else. It calls `checkCamdenLogin` in `supabase/functions/api/camden.ts`, which makes two requests, 2 seconds apart, and never touches the basket:
+  1. `GET` Court 1's detail page;
+  2. `POST /api/security/login/` with the username and password, carrying the page's cookies.
+- **What each request reports:** each one is reported as normal, challenged, refused or no answer, with its HTTP status and a short detail. The login isn't tried if the page wasn't normal.
+  - **Challenged:** Cloudflare's `cf-mitigated: challenge` header, or its "Just a moment..." page.
+  - **Refused:** any other non-2xx, a page without the court's hours, or a login reply without `isLoggedIn: true`. Camden's JSON reply is shown, cut to 300 characters, because its wording for a wrong password or a two-factor request hasn't been seen yet.
+  - The login sends only `userName` and `password`. The recording's other fields (`samePageLogin`, `manageTFA`, `seleniumInfoPageKey`) were left out because their values weren't recorded. If Camden answers 400, they're the first thing to add.
+- **`scripts/camden.sh`** is the owner's wizard:
+  - It takes the username and password, the password hidden, and sets them as the `CAMDEN_USERNAME` and `CAMDEN_PASSWORD` Edge Function secrets and nowhere else.
+  - Then it redeploys `api` and runs the check. `scripts/camden.sh check` runs the check alone.
+  - The values go to the CLI through a temporary env file, single-quoted so `#`, spaces and `$` are taken literally. A password with a `'` is double-quoted with escapes. If the login comes back refused with a password you know is right, suspect this quoting first.
+- **Tests:** `camden_test.ts` runs the check against a fake Camden: a normal run, a challenged or blocked page, refused and challenged logins, and timeouts.
+- **Found while testing:** Camden's normal court page loads `/cdn-cgi/challenge-platform/`, so that script alone isn't a sign of a challenge.
+- **Still to do, by the owner:** run `scripts/camden.sh` in a terminal, then paste its two result lines here. The decision follows from them:
+  - **Both normal:** the booking run goes in the Edge Function.
+  - **Challenged or refused twice, at different times:** the GitHub Actions `hold` fallback, with the link delivered by Telegram.

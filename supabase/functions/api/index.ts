@@ -4,6 +4,7 @@
 
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { syncCalendar } from "./calendar.ts";
+import { checkCamdenLogin } from "./camden.ts";
 import { checkGoogle, type GoogleConfig } from "./google.ts";
 import { syncSheet } from "./sheet.ts";
 import type { SyncOutcome } from "./sync.ts";
@@ -155,7 +156,7 @@ async function retrySync(req: Request): Promise<Response> {
 // message} for a slot that has started or is already booked, or a booking that has
 // started, been called off or can't be corrected (SQLSTATE 55000).
 // POST /bookings/call-off → {state}, or 409 likewise. Each of these sends the change to the tennis calendar and the sheet after saving it.
-// GET /google → the Google check (google.ts).
+// GET /google → the Google check (google.ts). GET /camden → the Camden Active login check (camden.ts).
 async function asOwner(req: Request, act: (ownerId: number) => Promise<unknown>): Promise<Response> {
   const memberId = await signedIn(req);
   if (memberId === null || !await rpc("member_state", { member_id: memberId })) {
@@ -237,6 +238,16 @@ async function googleCheck(ownerId: number): Promise<unknown> {
   return checkGoogle(config, players.map((p) => p.name));
 }
 
+// The owner's check that Camden Active answers this host and lets the owner log in.
+// list_players refuses anyone else. The credentials are set by scripts/camden.sh.
+async function camdenCheck(ownerId: number): Promise<unknown> {
+  await rpc("list_players", { owner_id: ownerId });
+  const username = Deno.env.get("CAMDEN_USERNAME") ?? "";
+  const password = Deno.env.get("CAMDEN_PASSWORD") ?? "";
+  if (!username || !password) return { error: "Camden Active isn't set up yet: run scripts/camden.sh." };
+  return checkCamdenLogin({ username, password });
+}
+
 function ownerRoute(req: Request, route: string): Promise<Response> | null {
   if (route === "GET /members") {
     return asOwner(req, async (ownerId) => ({
@@ -246,6 +257,7 @@ function ownerRoute(req: Request, route: string): Promise<Response> | null {
   }
   if (route === "POST /invites") return asOwner(req, (ownerId) => rpc("create_invite", { owner_id: ownerId }));
   if (route === "GET /google") return asOwner(req, googleCheck);
+  if (route === "GET /camden") return asOwner(req, camdenCheck);
   if (route === "GET /players") return asOwner(req, (ownerId) => rpc("list_players", { owner_id: ownerId }));
   if (route === "POST /players") return asOwner(req, (ownerId) => savePlayer(req, ownerId, null));
   if (route === "POST /bookings") return asOwner(req, (ownerId) => recordBookings(req, ownerId));

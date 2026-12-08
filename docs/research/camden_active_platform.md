@@ -35,7 +35,7 @@ Findings from unauthenticated requests on 2026-10-04, about 17:00 BST, from a re
 - The public terms (`/terms`) say only: courts bookable up to five weeks ahead, payment at the time of booking, registration required, bookings not refundable, and a rain credit "can be added to your account" through a link in the booking receipt. The venue page gives 2 weeks to claim it.
 - No clause on automated access, scripts, booking for others or account sharing was found there or in Camden's site-wide terms, and no per-account booking limit. Terms shown only to signed-in users were not checked; the basket shows none (see below).
 - The standard price is now £14.30 (seniors and under-16s £5.70).
-- Login is a username and password sent as JSON to `POST /api/security/login/` (`{userName, password, samePageLogin, manageTFA, seleniumInfoPageKey}`). There is no CAPTCHA and no "remember me". Two-factor login is supported by the platform but switched off on this site. Cloudflare's passive bot scoring runs on every page.
+- Login is a username and password sent as JSON to `POST /api/security/login/` (`{userName, password, samePageLogin, manageTFA, seleniumInfoPageKey}`). There is no CAPTCHA and no "remember me". Two-factor login is supported by the platform but switched off on this site. Cloudflare's passive bot scoring runs on every page: even a normal page loads `/cdn-cgi/challenge-platform/`, so a challenge is told by the `cf-mitigated: challenge` header or the "Just a moment..." interstitial, not by that script.
 
 ## Booking flow (recorded 2026-12-08, signed in, desktop browser, stopped before paying)
 1. Log in (the JSON request above). The response has `isLoggedIn: true` and all two-factor flags false.
@@ -53,7 +53,7 @@ Still unknown, and needing one real paid booking to settle:
 - Whether the hold starts when the slot enters the basket or at "Proceed to payment". The logger saw frees cluster about 45 minutes after a slot was taken, with a smaller cluster at 5–10 minutes.
 - Whether a payment link made by one session can be paid from another browser, and whether the return to `callback.aspx` needs the session that made the basket.
 - Whether the basket belongs to the account or to the session.
-- Whether Camden answers a login from a cloud host the way it does a home connection.
+- Whether Camden answers a login from a cloud host the way it does a home connection. `scripts/camden.sh` (ticket 07) runs that check from the Edge Function.
 
 ## Prior art
 No existing tool targets Camden Active. ClubSpark watchers such as https://github.com/pdd27673/10s-court-monitor are useful only as models for alerting.
