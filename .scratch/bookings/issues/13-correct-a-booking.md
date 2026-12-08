@@ -4,7 +4,7 @@
 
 **Blocked by:** 05
 
-**Status:** needs-triage
+**Status:** ready-for-agent
 
 **Why not call off and record again:** that works for calendar invites, but it loses the players, payer and note, which the owner must choose again. Once ticket 06 ships, it would also leave a wrong line in the sheet, because a called-off booking's line is left as it is. A correction is a fix to what was recorded, not a game that didn't happen.
 
@@ -18,6 +18,6 @@
 
 ## Comments
 
-**2026-12-09:** Questions for triage:
-- Should one form both change players and correct slots, or should Correct be its own button beside Change and Call off? The above assumes one form, to keep the line's actions to two.
+**2026-12-09:** Triage:
+- **Decided by the owner:** one Change form for everything, with date, hours, courts, players and note. No separate Correct button.
 - Ticket 06 is ready-for-agent. If it's built first, it should keep sheet lines keyed so that a corrected booking can move its line, not just add a new one.
