@@ -4,7 +4,7 @@
 
 **Blocked by:** 02, 07
 
-**Status:** built, not deployed
+**Status:** deployed; the live run waits on the first real booking (ticket 11)
 
 - [x] The owner's Bookings tab lists free courts in their watched hours for the next five weeks, soonest first; other members don't see this list
 - [x] Pressing Book shows "Holding Court N…" until the run finishes, and says the wait is normal
@@ -40,3 +40,17 @@
   - The amount comes from the basket, and the booking number may be null. Both wait on ticket 11's real booking.
   - The fallback doesn't read `fdCourseBookingId`, a different Camden id from the one the status lookup takes.
 - **Open question for the owner:** `GLOSSARY.md` defines a Hold as one slot. The spec's data model makes one hold one basket, which may hold several courts. The code follows the spec, so one of the two should be reworded.
+
+**2026-12-08, about 21:45 GMT:** Deployed, from the agent's session.
+- **Before:** production had no hold tables or functions, and no live bookings.
+- **Migration:** `20261212000000_holds.sql` was applied to production in one transaction with `supabase db query --remote`.
+  - Only `service_role` may run `start_hold`, `create_hold`, `end_hold_run`, `open_holds` and `hold_lapsed`.
+  - Row-level security is on for `hold`, `hold_slot` and `hold_run`, and no run is under way.
+- **`api`:** redeployed with `verify_jwt` off.
+  - `POST /holds` answers 401 without a session.
+  - The owner's `GET /state`, with a session signed from `SESSION_SECRET`, carries `holds: []`.
+- **Site:** `main` was fast-forwarded to `bookings` and pushed. Pages published, and the live `bookings.js` and `app.js` carry the free list, the Book buttons and the holds card.
+- **CI:** passes again, including the Edge Function tests that had failed since ticket 07.
+- **Not yet tried:** a live run against Camden Active.
+  - The owner had no watched hours saved at deploy time, so the free list is empty until some are added.
+  - Pressing Book really puts the court in the owner's Camden basket. The first real booking (ticket 11) is the planned first live run.
