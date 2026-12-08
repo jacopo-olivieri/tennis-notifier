@@ -72,5 +72,7 @@
   - `POST /sync` with a wrong secret gets 401 `signed_out`.
   - With the right secret and nothing pending, it answers `idle`.
   - With the mark set by hand, it answers `synced`: the Google token refreshed, the empty plan ran, and the mark cleared with no failures.
-- **Not yet live:** the scan job's retry and the Bookings tab's notice. Both need `main` pushed (the scan workflow runs from `main`, and Pages publishes it). Until then, changes still go to Google in the same request, but a failed one waits for the next booking change.
+- **`main` pushed** (fast-forward from ticket 03), so the scan's retry and the Bookings tab's notice are live too.
+  - The first scan on the new code pinged Healthchecks. Nothing was pending, so it didn't wake the Edge Function.
+  - Pages failed three times with "No artifacts named github-pages were found" right after a successful upload (actions/deploy-pages#451). Its workflow now uploads and deploys in separate jobs, and the site deployed; `bookings.js` serves `calendarNotice`.
 - **Still open:** the hand check.
