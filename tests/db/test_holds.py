@@ -6,9 +6,10 @@ from decimal import Decimal
 import psycopg
 import pytest
 
-from tests.db.test_bookings import record, slot
+from tests.db.test_bookings import bookings, record, slot
 from tests.db.test_cancellation_alerts import member
 from tests.db.test_invites_and_members import FRIEND, OWNER, owner
+from tests.db.test_players import add
 
 THU_15_OCT = date(2026, 10, 15)
 PAY_URL = "https://pay.camden.heycentric.io/portal-1?data=e30&signature=sig"
@@ -184,3 +185,164 @@ def test_a_hold_without_an_expiry_counts_as_lapsed_after_45_minutes(db):
     db.at("2026-10-14 09:45")
     assert [h["expired"] for h in holds(db, o)] == [True]
     start(db, o, [slot(1, THU_15_OCT, 15)])
+
+
+# --- becoming a booking -----------------------------------------------------------
+
+
+def held(db, owner_id, slots, **kwargs):
+    start(db, owner_id, slots)
+    return create(db, owner_id, slots, **kwargs)["hold"]["id"]
+
+
+def confirm(db, owner_id, hold_id):
+    return db.call("confirm_hold", owner_id, hold_id)
+
+
+def dismiss(db, owner_id, hold_id):
+    return db.call("dismiss_hold", owner_id, hold_id)
+
+
+def made(db):
+    """The live bookings: (court, hour, source, paid_by, amount), by hour and court."""
+    return db.rows("select court, hour, source, paid_by, amount from booking"
+                   " where called_off_at is null order by date, hour, court")
+
+
+def test_ive_paid_makes_one_booking_per_slot_made_by_tap_and_paid_by_the_owner(db):
+    o = owner(db)
+    h = held(db, o, [slot(2, THU_15_OCT, 15), slot(1, THU_15_OCT, 15)], amount=Decimal("14.30"))
+
+    assert confirm(db, o, h) == 2
+
+    assert made(db) == [(1, 15, "tap", None, Decimal("7.15")), (2, 15, "tap", None, Decimal("7.15"))]
+    assert holds(db, o) == []
+
+
+@pytest.mark.parametrize("amount, shares", [
+    (Decimal("14.30"), [Decimal("4.77"), Decimal("4.77"), Decimal("4.76")]),  # the pennies add up
+    (Decimal("15.00"), [Decimal("5.00")] * 3),
+    (None, [None] * 3),
+])
+def test_each_booking_gets_its_share_of_the_amount_charged(db, amount, shares):
+    o = owner(db)
+    h = held(db, o, [slot(1, THU_15_OCT, 15), slot(2, THU_15_OCT, 15), slot(3, THU_15_OCT, 15)], amount=amount)
+
+    confirm(db, o, h)
+
+    assert [row[4] for row in made(db)] == shares
+
+
+def test_the_new_bookings_take_players_and_go_to_the_calendar_and_the_sheet_with_their_cost(db):
+    o = owner(db)
+    anna = add(db, o, "Anna")["id"]
+    db.conn.execute("update sync_state set dirty_since = null where target is not null")
+    h = held(db, o, [slot(1, THU_15_OCT, 15)], amount=Decimal("7.15"))
+
+    confirm(db, o, h)
+    db.call("set_booking_players", o, [bookings(db, o)[0]["id"]], [anna], None)
+
+    assert [(b["court"], b["players"], b["paid_by"]) for b in bookings(db, o)] == [(1, ["Anna"], None)]
+    assert [(l["court"], l["paid_by"], l["amount"]) for l in db.call("sheet_lines")] == [(1, "Jacopo", 7.15)]
+    assert db.one("select bool_and(dirty_since is not null) from sync_state") is True
+
+
+def test_a_hold_past_its_expiry_can_still_be_confirmed_until_its_hour_starts(db):
+    o = owner(db)
+    h = held(db, o, [slot(1, THU_15_OCT, 15)])  # lapses at 09:30
+
+    db.at("2026-10-15 14:59")
+    assert holds(db, o)[0]["expired"] is True
+    confirm(db, o, h)
+
+    assert [row[0] for row in made(db)] == [1]
+
+
+def test_confirming_twice_makes_no_more_bookings(db):
+    o = owner(db)
+    h = held(db, o, [slot(1, THU_15_OCT, 15)])
+    confirm(db, o, h)
+
+    assert confirm(db, o, h) == 0
+    assert len(made(db)) == 1
+
+
+def test_a_slot_that_already_has_a_booking_gets_no_second_one(db):
+    o = owner(db)
+    h = held(db, o, [slot(1, THU_15_OCT, 15), slot(2, THU_15_OCT, 15)], amount=Decimal("14.30"))
+    record(db, o, [slot(2, THU_15_OCT, 15)])
+
+    assert confirm(db, o, h) == 1
+
+    assert made(db) == [(1, 15, "tap", None, Decimal("7.15")), (2, 15, "hand", None, None)]
+
+
+def test_dismissing_removes_the_hold_and_makes_nothing(db):
+    o = owner(db)
+    h = held(db, o, [slot(1, THU_15_OCT, 15)])
+    db.at("2026-10-14 09:30")
+
+    dismiss(db, o, h)
+
+    assert holds(db, o) == []
+    assert made(db) == []
+
+
+def test_a_dismissed_hold_cannot_be_confirmed(db):
+    o = owner(db)
+    h = held(db, o, [slot(1, THU_15_OCT, 15)])
+    dismiss(db, o, h)
+
+    with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState, match="dismissed"), db.conn.transaction():
+        confirm(db, o, h)
+    assert made(db) == []
+
+
+def test_dismissing_a_confirmed_hold_leaves_its_bookings(db):
+    o = owner(db)
+    h = held(db, o, [slot(1, THU_15_OCT, 15)])
+    confirm(db, o, h)
+
+    dismiss(db, o, h)
+
+    assert len(made(db)) == 1
+
+
+def test_an_unknown_hold_is_none(db):
+    o = owner(db)
+
+    assert confirm(db, o, 999) is None
+    assert dismiss(db, o, 999) is None
+
+
+def test_only_the_owner_can_confirm_or_dismiss_a_hold(db):
+    o = owner(db)
+    friend = member(db, FRIEND, "Friend")
+    h = held(db, o, [slot(1, THU_15_OCT, 15)])
+
+    with pytest.raises(psycopg.errors.InsufficientPrivilege), db.conn.transaction():
+        confirm(db, friend, h)
+    with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        dismiss(db, friend, h)
+
+
+def test_a_court_whose_confirmed_booking_was_called_off_can_be_held_again(db):
+    o = owner(db)
+    h = held(db, o, [slot(1, THU_15_OCT, 15)])
+    confirm(db, o, h)
+    db.call("call_off", o, [bookings(db, o)[0]["id"]])
+
+    start(db, o, [slot(1, THU_15_OCT, 15)])
+
+
+def test_housekeeping_clears_confirmed_and_dismissed_holds_and_keeps_open_ones(db):
+    o = owner(db)
+    confirmed = held(db, o, [slot(1, THU_15_OCT, 15)])
+    dismissed = held(db, o, [slot(2, THU_15_OCT, 15)])
+    still_open = held(db, o, [slot(3, THU_15_OCT, 15)])
+    confirm(db, o, confirmed)
+    dismiss(db, o, dismissed)
+
+    db.call("housekeep")
+
+    assert db.rows("select id from hold") == [(still_open,)]

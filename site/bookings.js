@@ -163,6 +163,13 @@ export function holdRequest({ date, hour }, court) {
   };
 }
 
+// What the page says after "I've paid": `made` is how many bookings confirm_hold made,
+// 0 when the hold was already confirmed (a second press, or the automatic check first).
+export function paidNote(made) {
+  if (made === 0) return "Already booked: nothing new to add.";
+  return made === 1 ? "Booked. Choose its players below." : `Booked ${made} courts. Choose their players below.`;
+}
+
 // The owner's open holds (open_holds) as lines: {id, label, pay_url, status, expired}.
 // A hold past its expiry stays until its hour starts, since the owner may have paid in time.
 export function holdLines(holds) {
@@ -172,7 +179,7 @@ export function holdLines(holds) {
     const where = courts.length > 1 ? `Courts ${courts.join(" & ")}` : `Court ${courts[0]}`;
     const when = h.expires_at && `${h.expires_at.slice(11, 16)} on ${dayLabel(h.expires_at.slice(0, 10))}`;
     const amount = h.amount == null ? "" : `£${Number(h.amount).toFixed(2)}`;
-    const status = h.expired ? `The payment link lapsed at ${when}`
+    const status = h.expired ? (when ? `The payment link lapsed at ${when}` : "The payment link has lapsed")
       : [amount, when && `pay by ${when}`].filter(Boolean).join(" · ");
     return { id: h.id, label: `${dayLabel(first.date)} ${hh(first.hour)} · ${where}`, pay_url: h.pay_url, status, expired: h.expired };
   });

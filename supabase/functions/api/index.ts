@@ -158,7 +158,9 @@ async function retrySync(req: Request): Promise<Response> {
 // started, been called off or can't be corrected (SQLSTATE 55000).
 // POST /bookings/call-off → {state}, or 409 likewise. Each of these sends the change to the tennis calendar and the sheet after saving it.
 // GET /google → the Google check (google.ts). GET /camden → the Camden Active login check (camden.ts).
-// POST /holds → the booking run (startHold).
+// POST /holds → the booking run (startHold). POST /holds/:id/paid → "I've paid": the hold
+// becomes bookings (confirm_hold), sent on to the calendar and the sheet → {made, state},
+// or 409 for a dismissed hold. DELETE /holds/:id → {state}. Both 404 for no such hold.
 async function asOwner(req: Request, act: (ownerId: number) => Promise<unknown>): Promise<Response> {
   const memberId = await signedIn(req);
   if (memberId === null || !await rpc("member_state", { member_id: memberId })) {
@@ -303,6 +305,18 @@ async function startHold(req: Request, ownerId: number): Promise<unknown> {
   };
 }
 
+async function holdPaid(ownerId: number, holdId: number): Promise<unknown> {
+  const made = await rpc("confirm_hold", { owner_id: ownerId, hold_id: holdId });
+  if (made === null) return json({ error: "not_found" }, 404);
+  if (made) await sync();
+  return { made, state: await rpc("member_state", { member_id: ownerId }) };
+}
+
+async function dismissHold(ownerId: number, holdId: number): Promise<unknown> {
+  if (await rpc("dismiss_hold", { owner_id: ownerId, hold_id: holdId }) === null) return json({ error: "not_found" }, 404);
+  return { state: await rpc("member_state", { member_id: ownerId }) };
+}
+
 function ownerRoute(req: Request, route: string): Promise<Response> | null {
   if (route === "GET /members") {
     return asOwner(req, async (ownerId) => ({
@@ -319,6 +333,10 @@ function ownerRoute(req: Request, route: string): Promise<Response> | null {
   if (route === "POST /bookings") return asOwner(req, (ownerId) => recordBookings(req, ownerId));
   if (route === "PATCH /bookings") return asOwner(req, (ownerId) => changeBookings(req, ownerId));
   if (route === "POST /bookings/call-off") return asOwner(req, (ownerId) => callOff(req, ownerId));
+  const [, paidHold] = route.match(/^POST \/holds\/(\d+)\/paid$/) ?? [];
+  if (paidHold) return asOwner(req, (ownerId) => holdPaid(ownerId, Number(paidHold)));
+  const [, dismissedHold] = route.match(/^DELETE \/holds\/(\d+)$/) ?? [];
+  if (dismissedHold) return asOwner(req, (ownerId) => dismissHold(ownerId, Number(dismissedHold)));
   const [, playerId] = route.match(/^PATCH \/players\/(\d+)$/) ?? [];
   if (playerId) return asOwner(req, (ownerId) => savePlayer(req, ownerId, Number(playerId)));
   const [, resource, id] = route.match(/^DELETE \/(members|invites|players)\/(\d+)$/) ?? [];

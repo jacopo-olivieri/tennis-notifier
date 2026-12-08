@@ -4,12 +4,18 @@
 
 **Blocked by:** 08
 
-**Status:** ready-for-agent
+**Status:** built; not yet deployed (the new migration and the api function need deploying)
 
-- [ ] "I've paid" creates one booking per slot in the hold, marked as made by tap, paid by the owner, each with its share of the amount charged
-- [ ] The new bookings behave like recorded ones: players can be chosen, and calendar invites and sheet lines follow where those tickets are done, with the sheet's cost filled in
-- [ ] An open hold shows its expiry; past its expiry it stays listed for the owner with "I've paid" and "Dismiss" until one is pressed or its slot starts
-- [ ] Dismissing removes the hold and creates nothing
-- [ ] Confirming a hold twice, or a hold whose slot already has a booking, creates no duplicates
-- [ ] `housekeep()` removes finished and long-lapsed holds
-- [ ] SQL tests cover confirming, the amount shares, expiry, dismissal and the duplicate case
+- [x] "I've paid" creates one booking per slot in the hold, marked as made by tap, paid by the owner, each with its share of the amount charged
+- [x] The new bookings behave like recorded ones: players can be chosen, and calendar invites and sheet lines follow where those tickets are done, with the sheet's cost filled in
+- [x] An open hold shows its expiry; past its expiry it stays listed for the owner with "I've paid" and "Dismiss" until one is pressed or its slot starts
+- [x] Dismissing removes the hold and creates nothing
+- [x] Confirming a hold twice, or a hold whose slot already has a booking, creates no duplicates
+- [x] `housekeep()` removes finished and long-lapsed holds
+- [x] SQL tests cover confirming, the amount shares, expiry, dismissal and the duplicate case
+
+**2026-12-08, built:**
+- **SQL** (`20261213000000_confirm_holds.sql`): `hold.confirmed_at`. `confirm_hold(owner, hold)` makes one booking per slot (source `tap`, paid by the owner, no players), skipping a slot that already has a live booking, and returns how many it made: 0 when already confirmed, null for no such hold; a dismissed hold is refused (55000). Shares are the amount split in pennies, the spare pennies going to the earliest slots, so they add up to the charge. The insert marks the calendar and sheet pending like any booking, and `sheet_lines()` carries each share as the cost. `dismiss_hold` marks it dismissed and leaves a confirmed hold's bookings alone. `open_holds()` leaves out confirmed holds, `start_hold` no longer counts them (their bookings do), and `housekeep()` deletes confirmed and dismissed ones.
+- **API**: `POST /holds/:id/paid` → `{made, state}` and syncs; `DELETE /holds/:id` → `{state}`; 404 for no such hold.
+- **Site**: each open hold has "I've paid"; a lapsed one also has "Dismiss" (with a confirm). A lapsed hold with no known expiry now says "The payment link has lapsed" rather than "lapsed at null".
+- **Left for ticket 12**: the scan job calling `confirm_hold` on its own. It takes an owner id, like the other owner functions.

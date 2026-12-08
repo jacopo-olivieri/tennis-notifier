@@ -1,6 +1,6 @@
 import { assertEquals } from "jsr:@std/assert@1";
 import {
-  bookingLines, bookingRequest, calendarNotice, changeForm, changeRequest, freeToBook, freeWarning, holdLines, holdRequest, lineIds,
+  bookingLines, bookingRequest, calendarNotice, changeForm, changeRequest, freeToBook, freeWarning, holdLines, holdRequest, lineIds, paidNote,
   playerForm, sheetNotices,
 } from "./bookings.js";
 
@@ -261,6 +261,13 @@ Deno.test("an open hold shows its courts, when to pay by and its link; a lapsed 
   }]);
   assertEquals(holdLines([{ ...hold, expired: true, amount: null }])[0].status, "The payment link lapsed at 09:30 on Wed 14 Oct");
   assertEquals(holdLines([{ ...hold, expires_at: null }])[0].status, "£14.30");
+  assertEquals(holdLines([{ ...hold, expires_at: null, expired: true }])[0].status, "The payment link has lapsed");
+});
+
+Deno.test("I've paid says what it booked, and that a second press booked nothing more", () => {
+  assertEquals(paidNote(1), "Booked. Choose its players below.");
+  assertEquals(paidNote(2), "Booked 2 courts. Choose their players below.");
+  assertEquals(paidNote(0), "Already booked: nothing new to add.");
 });
 
 Deno.test("a lapsed hold's court is offered again", () => {

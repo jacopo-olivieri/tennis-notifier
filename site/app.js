@@ -13,7 +13,7 @@ import {
 } from "./watches.js";
 import { inviteLink, inviteToken, memberLine, withoutInvite } from "./invites.js";
 import {
-  bookingLines, bookingRequest, calendarNotice, changeForm, changeRequest, freeToBook, freeWarning, holdLines, holdRequest,
+  bookingLines, bookingRequest, calendarNotice, changeForm, changeRequest, freeToBook, freeWarning, holdLines, holdRequest, paidNote,
   lineIds, playerForm, sheetNotices,
 } from "./bookings.js";
 
@@ -335,6 +335,21 @@ async function bookCourt(date, hour, court) {
   location.assign(res.body.pay_url);
 }
 
+// "I've paid": the hold's courts become bookings made by tap, paid by the owner
+// (confirm_hold). Safe to press twice. Then the owner chooses players as for any booking.
+async function holdPaid(id) {
+  if (S.busy) return;
+  const res = await bookingCall("POST", `/holds/${id}/paid`, undefined, "Couldn't save that. Try again.");
+  if (res) show("member", { state: res.body.state, note: paidNote(res.body.made) });
+}
+
+// Drops a hold whose link lapsed unpaid; nothing is booked.
+async function dismissHold(id, label) {
+  if (S.busy || !confirm(`Dismiss the hold on ${label}? Only do this if you didn't pay.`)) return;
+  const res = await bookingCall("DELETE", `/holds/${id}`, undefined, "Couldn't dismiss that hold. Try again.");
+  if (res) show("member", { state: res.body.state, note: "Hold dismissed." });
+}
+
 async function copyLink() {
   try {
     await navigator.clipboard.writeText(S.newInvite.link);
@@ -500,13 +515,17 @@ function bookingsCard() {
 }
 
 // The owner's open holds: courts in their Camden basket waiting for payment, each with
-// its payment link, which also came by Telegram.
+// its payment link, which also came by Telegram, and "I've paid" to turn it into
+// bookings. One whose link lapsed can also be dismissed.
 function holdsCard() {
   const lines = holdLines(S.state.holds ?? []);
   if (!lines.length) return "";
+  const disabled = S.busy ? "disabled" : "";
   const row = h => `<div class="booking"><b>${esc(h.label)}</b><span class="muted">${esc(h.status)}</span>
-    <span class="row-r"><a class="btn ${h.expired ? "ghost" : "primary"}" href="${esc(h.pay_url)}">Pay on Camden Active ↗</a></span></div>`;
-  return `<div class="card"><h2>Waiting for payment</h2><p class="sub">Held in your Camden Active basket. Pay on Camden's page; the system never pays.</p>
+    <span class="row-r"><a class="btn ${h.expired ? "ghost" : "primary"}" href="${esc(h.pay_url)}">Pay on Camden Active ↗</a>
+      <button class="btn" data-act="hold-paid" data-id="${h.id}" ${disabled}>I've paid</button>${h.expired
+        ? `<button class="btn ghost" data-act="dismiss-hold" data-id="${h.id}" data-label="${esc(h.label)}" ${disabled}>Dismiss</button>` : ""}</span></div>`;
+  return `<div class="card"><h2>Waiting for payment</h2><p class="sub">Held in your Camden Active basket. Pay on Camden's page, then press "I've paid"; the system never pays.</p>
     <div class="rows">${lines.map(row).join("")}</div></div>`;
 }
 
@@ -764,6 +783,8 @@ document.addEventListener("click", e => {
   }
   if (act === "close-change") { S.change = null; return render(); }
   if (act === "retry-sync") return retrySync();
+  if (act === "hold-paid") return holdPaid(Number(target.dataset.id));
+  if (act === "dismiss-hold") return dismissHold(Number(target.dataset.id), target.dataset.label);
   if (act === "book") return bookCourt(target.dataset.date, Number(target.dataset.hour), Number(target.dataset.court));
   if (act === "call-off") return callOff(target.dataset.ids.split(",").map(Number), target.dataset.label);
   if (S.menu && !e.target.closest(".menu-pop")) { S.menu = false; render(); }
