@@ -62,8 +62,8 @@ insert into sync_state (target, dirty_since) values ('sheet', london_now());
 -- Returns {as_of, desired: sheet_lines(), managed, players}:
 --   managed: every line the system manages,
 --     [{id, booking_id, date, hour, court, paid_by, cost_written, content_hash, state}],
---     where state is "live", "called_off" (leave the line as it is and stop managing
---     it) or "gone" (a correction deleted its booking: delete the line);
+--     where state is "live", "called_off" or "gone" (a correction deleted its booking);
+--     the Edge Function deletes the line of either of the last two (sheet.ts);
 --   players: every player's name, deleted ones too, so their columns are recognised.
 -- `as_of` goes back to mark_synced.
 create function start_sheet_sync() returns jsonb

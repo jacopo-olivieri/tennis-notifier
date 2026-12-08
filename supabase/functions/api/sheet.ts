@@ -17,8 +17,8 @@ export type Line = {
 };
 
 // A line the system manages (the sheet_line table), by the key it was last written under.
-// "called_off": leave it as it is and stop managing it; "gone": a correction deleted its
-// booking, so delete it.
+// "called_off" (the owner called the booking off) and "gone" (a correction deleted it):
+// delete the line and stop managing it.
 export type Managed = {
   id: number;
   booking_id: number | null;
@@ -95,8 +95,9 @@ function holds(row: unknown[], cols: Record<(typeof KEY_COLUMNS)[number], number
 //   table's first blank row, or in a row added below it.
 // - Every player column is ticked or unticked on a managed line. `cost` is written only
 //   when the system saw the amount and it differs from what was last written.
-// - A called-off booking's line is left as it is and no longer managed; a line whose
-//   booking a correction deleted is deleted.
+// - The line of a booking called off, or deleted by a correction, is deleted. The owner
+//   chose this for calling off (2026-12-08): the money is spent, but the rain credit
+//   Camden gives is the owner's to track, not the sheet's.
 // - Players with no column, and a date or time column the sheet won't show as one, are
 //   returned as warnings. Missing date, time, court or paid_by columns throw: lines
 //   couldn't be found again.
@@ -176,10 +177,8 @@ export function planSheet(desired: Line[], table: Table, managed: Managed[], pla
     });
   }
   for (const m of managed.filter((m) => m.state !== "live")) {
-    if (m.state === "gone") {
-      const at = find(m);
-      if (at >= 0) plan.deletes.push(at);
-    }
+    const at = find(m);
+    if (at >= 0) plan.deletes.push(at);
     plan.forget.push(m.id);
   }
   plan.deletes.sort((a, b) => b - a);

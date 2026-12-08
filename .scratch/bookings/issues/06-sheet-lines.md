@@ -77,3 +77,7 @@
 - Both lines were in the `bookings` table, and the stray lines on the summary tab were where the readout said.
 - Changing the players updated the ticks on the same two lines. Changing the hour moved the same two lines to the new times; no line was added.
 - Calling off left both lines as they were. The owner asked why: by user story 17, the court was paid for and Camden doesn't refund, so the line keeps its cost in the split. The owner deletes test lines by hand.
+
+**2026-12-08:** Decided by the owner after the hand check: calling a booking off **deletes its sheet line**, replacing "a called-off booking's line is left as it is" (spec, user story 17). "The money is spent but I essentially have a voucher and I would delete anyway."
+- `planSheet` now deletes a called-off booking's line as it does a deleted one's (`deleteRange` on the table's cells, rows below shift up), and stops managing it. A line the owner already removed is just forgotten.
+- The Call off confirmation now says the booking leaves the sheet too. Spec (story 17, How bookings become sheet lines), v1 runbook step 12, ADR and glossary updated.

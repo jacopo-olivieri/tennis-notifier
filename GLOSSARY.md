@@ -29,10 +29,10 @@ _Avoid_: game, session, reservation
 **Calendar invite**: The calendar entry emailed to a player for their bookings. One calendar invite covers everything a player plays in an unbroken stretch on a date, so back-to-back hours and side-by-side courts are one entry. A player added later gets one, and a player taken off has theirs withdrawn.
 _Avoid_: invite or invitation on its own, which mean the invite link
 
-**Sheet line**: The line a booking gets in the owner's `bookings` table in Google Sheets, which splits the court costs. One booking is one sheet line. The system fills only the columns it recognises (`date`, `time`, `court`, `paid_by`, `cost` and a tick box per player), only on lines it wrote, and leaves a called-off booking's line as it is.
+**Sheet line**: The line a booking gets in the owner's `bookings` table in Google Sheets, which splits the court costs. One booking is one sheet line. The system fills only the columns it recognises (`date`, `time`, `court`, `paid_by`, `cost` and a tick box per player), only on lines it wrote. Calling a booking off deletes its sheet line.
 _Avoid_: row, entry
 
-**Call off**: The owner dropping a booking, for rain or any other reason. Every player's calendar invite is withdrawn. Nothing changes on Camden Active, which doesn't refund; for rain it gives the owner a credit toward a later booking, which the owner claims by hand.
+**Call off**: The owner dropping a booking, for rain or any other reason. Every player's calendar invite is withdrawn and its sheet line is deleted. Nothing changes on Camden Active, which doesn't refund; for rain it gives the owner a credit toward a later booking, which the owner claims by hand.
 _Avoid_: cancel, which means a slot coming free
 
 **Channel**: How a member receives alerts. In v1 the only channel is a Telegram DM from the bot.

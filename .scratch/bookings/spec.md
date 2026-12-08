@@ -46,7 +46,7 @@ Part 1 is useful without Part 2, because a booking made by hand on Camden Active
 14. As the owner, I want to add an optional note to a booking, so that players see things like "bring balls" in their calendar.
 15. As the owner, I want to add and remove players on a booking until it starts, so that the booking follows changes of plan.
 16. As the owner, I want to call off a booking, so that every player's calendar invite is withdrawn when rain or illness stops play.
-17. As the owner, I want calling off to change nothing on Camden Active or in the sheet, so that the money already spent stays on record and I claim any rain credit myself.
+17. As the owner, I want calling off to change nothing on Camden Active and to delete the booking's sheet line, so that the sheet lists only courts played and I claim any rain credit myself. (Revised 2026-12-08: the session had the sheet left as it is.)
 
 ### Seeing bookings
 
@@ -148,7 +148,7 @@ Each entry has the title `Tennis · Court 2 · Lincoln's Inn Fields` (or `Courts
 - Tick boxes are written for every player column on a managed line. `cost` is written only when the system saw the amount and it differs from what was last written.
 - Dates and times are written as the sheet's serial numbers, which mean the same whatever the sheet's locale; the `date` and `time` columns must be Date and Time columns, or a warning says so.
 - Players with no matching column are returned as warnings, shown on the Bookings tab. Retry now checks the sheet again.
-- A called-off booking leaves its line as it is, and the system stops managing it. A booking a correction deleted has its line deleted.
+- A called-off booking has its line deleted, and so does a booking a correction deleted. (Revised by the owner after the hand check, 2026-12-08: the spec had a called-off booking's line left as it is.)
 
 ### Google access
 

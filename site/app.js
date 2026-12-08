@@ -311,7 +311,7 @@ async function saveChange() {
 // Calls off every booking on a line: it only marks them called off (call_off), so
 // nothing changes on Camden Active.
 async function callOff(ids, label) {
-  if (S.busy || !confirm(`Call off ${label}? It leaves everyone's list. Nothing changes on Camden Active.`)) return;
+  if (S.busy || !confirm(`Call off ${label}? It leaves everyone's list and the sheet. Nothing changes on Camden Active.`)) return;
   const res = await bookingCall("POST", "/bookings/call-off", { ids }, "Couldn't call that off. Try again.");
   if (res) show("member", { state: res.body.state, change: S.change?.ids.some(id => ids.includes(id)) ? null : S.change, changeWarning: "", note: "Called off." });
 }

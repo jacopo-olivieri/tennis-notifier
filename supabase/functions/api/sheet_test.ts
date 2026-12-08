@@ -191,10 +191,12 @@ Deno.test("a table missing a column lines are found by can't be planned for", ()
 
 // --- lines no longer wanted ----------------------------------------------------------
 
-Deno.test("a called-off booking's line is left as it is and no longer managed", () => {
-  const plan = planSheet([], table([row(THU_15_OCT, 0.625, 2, "Anna")]), [managed({ state: "called_off" })], PLAYERS);
+Deno.test("a called-off booking's line is deleted, as the owner chose", () => {
+  const rows = [row(THU_15_OCT, 0.625, 1, "Anna"), row(THU_15_OCT, 0.625, 2, "Anna")];
 
-  assertEquals(plan, { writes: [], appends: [], deletes: [], record: [], forget: [10], warnings: [] });
+  const plan = planSheet([], table(rows), [managed({ state: "called_off" })], PLAYERS);
+
+  assertEquals(plan, { writes: [], appends: [], deletes: [1], record: [], forget: [10], warnings: [] });
 });
 
 Deno.test("a booking a correction deleted takes its line with it, and only that line", () => {
