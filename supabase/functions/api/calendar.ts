@@ -3,7 +3,8 @@
 // Google sends the calendar invites, their updates and their withdrawals, because every
 // write notifies all guests.
 
-import { accessToken, type GoogleConfig, GoogleTrouble, type Rpc, syncTarget, type SyncOutcome } from "./google.ts";
+import { accessToken, type GoogleConfig, TIMEOUT_MS } from "./google.ts";
+import { GoogleTrouble, type Rpc, syncTarget, type SyncOutcome } from "./sync.ts";
 
 // One entry from calendar_entries(): a stretch of hours on a date, its courts, the guests'
 // email addresses and every booking it covers.
@@ -125,8 +126,6 @@ export function planCalendar(desired: Planned[], sent: Sent[]): Plan {
 }
 
 // --- talking to Google ----------------------------------------------------------------
-
-const TIMEOUT_MS = 20_000;
 
 // The calendar API for one access token. Every write notifies all guests.
 function eventsApi(config: GoogleConfig, token: string, fetchFn: typeof fetch) {

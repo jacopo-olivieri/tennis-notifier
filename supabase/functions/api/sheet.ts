@@ -2,7 +2,8 @@
 // (sheet_lines() in SQL), so the sheet keeps splitting costs with no typing. The system
 // fills only the columns it recognises by header, and only on lines it wrote itself.
 
-import { accessToken, type GoogleConfig, GoogleTrouble, NO_TABLE, type Rpc, syncTarget, type SyncOutcome } from "./google.ts";
+import { accessToken, type GoogleConfig, NO_TABLE, TIMEOUT_MS } from "./google.ts";
+import { GoogleTrouble, type Rpc, syncTarget, type SyncOutcome } from "./sync.ts";
 
 // One line from sheet_lines(): a booking, its payer's name and its players' names.
 export type Line = {
@@ -177,7 +178,6 @@ export function planSheet(desired: Line[], table: Table, managed: Managed[], pla
 type GridRange = { sheetId: number; startRowIndex: number; endRowIndex: number; startColumnIndex: number; endColumnIndex: number };
 type Found = { tableId: string; title: string; range: GridRange; table: Omit<Table, "rows"> };
 
-const TIMEOUT_MS = 20_000;
 const SHEETS = "https://sheets.googleapis.com/v4/spreadsheets";
 
 // "A", "Z", "AA"… for a column index counted from 0.
@@ -252,8 +252,9 @@ function sheetsApi(config: GoogleConfig, token: string, fetchFn: typeof fetch) {
             },
           }))
         ),
+        // Only the table's cells: anything beside the table on that row stays.
         ...plan.deletes.map((row) => ({
-          deleteDimension: { range: { sheetId: range.sheetId, dimension: "ROWS", startIndex: at(row), endIndex: at(row) + 1 } },
+          deleteRange: { range: { ...range, startRowIndex: at(row), endRowIndex: at(row) + 1 }, shiftDimension: "ROWS" },
         })),
         ...plan.appends.length
           ? [{

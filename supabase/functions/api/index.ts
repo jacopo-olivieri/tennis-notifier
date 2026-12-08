@@ -4,8 +4,9 @@
 
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { syncCalendar } from "./calendar.ts";
-import { checkGoogle, type GoogleConfig, type SyncOutcome } from "./google.ts";
+import { checkGoogle, type GoogleConfig } from "./google.ts";
 import { syncSheet } from "./sheet.ts";
+import type { SyncOutcome } from "./sync.ts";
 import { sessionToken } from "./session_token.ts";
 import { sendMessage } from "./telegram.ts";
 import { verifyTelegramLogin } from "./telegram_login.ts";
@@ -116,9 +117,9 @@ async function saveWatches(req: Request): Promise<Response> {
 // the scan job's retry, and never fails the request that saved it.
 async function sync(): Promise<{ calendar: SyncOutcome; sheet: SyncOutcome }> {
   const notify = async (chatId: number, text: string) => (await sendMessage(BOT_TOKEN, chatId, text)).status === 200;
-  const run = async (target: typeof syncCalendar) => {
+  const run = async (syncer: typeof syncCalendar) => {
     try {
-      return await target(googleConfig(), rpc, notify);
+      return await syncer(googleConfig(), rpc, notify);
     } catch (e) {
       console.error(e);
       return "failed" as const;

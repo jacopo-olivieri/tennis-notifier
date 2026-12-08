@@ -1,6 +1,6 @@
 # 06: Sheet lines
 
-**What to build:** every Booking shows up in the owner's existing `bookings` table in Google Sheets, one line per date, start time and payer, so the sheet keeps splitting costs with no typing. Spec: [bookings spec](../spec.md), How bookings become sheet lines, Data model (`sheet_line`), User Stories 30–36. Confirm with the owner that splitting lines by payer is what they want before building.
+**What to build:** every Booking shows up in the owner's existing `bookings` table in Google Sheets, one line per booking (one court, one hour; decided 2026-12-08, see Comments), so the sheet keeps splitting costs with no typing. Spec: [bookings spec](../spec.md), How bookings become sheet lines, Data model (`sheet_line`), User Stories 30–36. Confirm with the owner that splitting lines by payer is what they want before building.
 
 **Blocked by:** 04, 05
 
@@ -27,7 +27,7 @@
 
 **2026-12-08:** Built, not deployed yet.
 - **SQL** (`20261211000000_sheet_lines.sql`):
-  - `sheet_lines()`: one line per live booking that hasn't ended, plus any that has ended without ever being written. `paid_by` is the payer's name, or the owner's first name (from Telegram) when the owner paid.
+  - `sheet_lines()`: one line per live booking, ended ones too until `housekeep()` clears them. `paid_by` is the payer's name, or the owner's first name (from Telegram) when the owner paid.
   - `sheet_line` keeps, for each line the system wrote, its booking and the key it was last written under (date, hour, court, payer), the cost last written and a hash of the rest. Its `booking_id` turns null when a correction deletes the booking.
   - `sync_state` gains a `sheet` row, pending from the migration so existing bookings are written at the first run, and a `warnings` column. The existing triggers mark it with every change.
   - `start_sheet_sync()` hands over the lines wanted, the managed lines (live, called off or gone) and every player's name. It also starts while warnings are open, so Retry now checks the sheet again; `sync_pending()` ignores warnings, so the scan job isn't woken for them.
@@ -42,5 +42,16 @@
 - **Site:** the owner's Bookings tab says "Sheet lines: not written yet", or a banner once stuck, and a banner per warning, with one Retry now after the last notice. Checked in the browser against a stubbed API: the warning shows, and Retry now clears it with "Sheet updated."
 - **Tests:** 11 SQL tests in `tests/db/test_sheet_lines.py`; 20 `deno test`s in `sheet_test.ts` (16 for `planSheet`, 4 runs against a fake Google); 3 site tests.
 - **Not verified, for the hand check:** the Sheets API calls aren't automated (spec). Two things only the real sheet can show: that `appendCells` with a `tableId` adds the row inside the table, and that the owner's `date` and `time` columns are Date and Time columns (the banner says if not).
-- **Deploy:** apply the migration, deploy `api`, then the site. The first run writes every upcoming booking.
+- **From the review:**
+  - Fixed:
+    - A change that reached the sheet only after its booking ended was lost, and so was a tick for a column added after the game. Lines now stay managed until `housekeep()` clears the booking, 30 days on; unchanged ones cost a comparison, not a write.
+    - Deleting a line removed the whole sheet row. It now removes only the table's cells on that row (`deleteRange`, shifting rows up).
+    - With no owner on record, `paid_by` was null and the run crashed; it's now blank.
+    - The retry loop is in its own `sync.ts`; the Google timeout is defined once; "Sheet line" is in the glossary.
+  - Left as is, known risks:
+    - If the batch reaches the sheet but recording it fails, the next run can't find the new or moved lines and appends them again, leaving duplicates to delete by hand. Recording first would trade this for stale rows when the batch fails, which is likelier.
+    - A line is found by its last key, as the spec chose. If the owner deletes or retypes a system line and another row has the same date, time, court and payer, that row is taken for it.
+    - Renaming a player leaves their old column's ticks as they were; the new name gets a "no column" warning until the column is renamed too.
+    - Appended lines leave every column the system doesn't fill empty, including `players` and `cost_player`. Sheets tables don't fill formulas down, so if those are per-row formulas the owner fills them in, or makes them whole-column formulas.
+- **Deploy:** apply the migration, deploy `api`, then the site. The first run writes every live booking in the database (up to 30 days back). Before deploying, check production for bookings the owner has already typed into the sheet by hand: those would appear twice, so delete one copy afterwards.
 - **The hand check, for the owner:** record a test booking for a player with a column; check the line shows a real date and time, the court, `paid_by` and the tick. Change its players, then correct its hour, and check the same line changes. Call it off and check the line stays. Then delete the test line by hand.

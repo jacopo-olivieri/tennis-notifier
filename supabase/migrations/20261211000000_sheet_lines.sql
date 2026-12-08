@@ -24,8 +24,10 @@ alter table sheet_line enable row level security;
 -- The lines the bookings call for, as jsonb, by date, hour and court:
 -- [{booking_id, date, hour, court, paid_by, players: [names], amount}].
 -- `paid_by` is the payer's name, or the owner's first name when the owner paid; the
--- Edge Function writes first names. Live bookings that haven't ended are included, and so
--- is any that has ended without ever being written, so a long Google outage loses nothing.
+-- Edge Function writes first names. Every live booking is included, ended ones too until
+-- housekeep() clears them, so a change that reaches the sheet only after its booking has
+-- ended, or a player column added after the game, still lands. Unchanged lines cost a
+-- comparison, not a write.
 create function sheet_lines() returns jsonb
 language sql stable
 set search_path = public, pg_catalog
@@ -34,7 +36,8 @@ as $$
     'booking_id', b.id, 'date', b.date, 'hour', b.hour, 'court', b.court,
     'paid_by', coalesce(
       (select p.name from player p where p.id = b.paid_by),
-      (select m.first_name from member m where m.is_owner order by m.id limit 1)
+      (select m.first_name from member m where m.is_owner order by m.id limit 1),
+      ''
     ),
     'players', coalesce((
       select jsonb_agg(p.name order by lower(p.name), p.id)
@@ -44,8 +47,6 @@ as $$
   ) order by b.date, b.hour, b.court), '[]')
   from booking b
   where b.called_off_at is null
-    and (b.date + make_interval(hours => b.hour + 1) > london_now()
-         or not exists (select from sheet_line s where s.booking_id = b.id))
 $$;
 
 -- The sheet is kept in step like the calendar. It starts pending, so bookings recorded
@@ -59,7 +60,7 @@ insert into sync_state (target, dirty_since) values ('sheet', london_now());
 -- Starts a sheet run, or returns null when nothing is pending, no warning is open, or
 -- another run is under way (one that hasn't reported in 5 minutes no longer counts).
 -- Returns {as_of, desired: sheet_lines(), managed, players}:
---   managed: the lines the system manages whose bookings haven't ended,
+--   managed: every line the system manages,
 --     [{id, booking_id, date, hour, court, paid_by, cost_written, content_hash, state}],
 --     where state is "live", "called_off" (leave the line as it is and stop managing
 --     it) or "gone" (a correction deleted its booking: delete the line);
@@ -89,7 +90,6 @@ begin
         'state', case when b.id is null then 'gone' when b.called_off_at is not null then 'called_off' else 'live' end
       ) order by l.date, l.hour, l.court, l.id)
       from sheet_line l left join booking b on b.id = l.booking_id
-      where b.id is null or b.date + make_interval(hours => b.hour + 1) > london_now()
     ), '[]'),
     'players', coalesce((select jsonb_agg(p.name order by lower(p.name), p.id) from player p), '[]')
   );

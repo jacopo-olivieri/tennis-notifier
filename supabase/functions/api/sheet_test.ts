@@ -305,3 +305,18 @@ Deno.test("a table missing a key column is a failure, and nothing is written", a
   assertEquals(db.calls.at(-1)![1].error, "The bookings table has no court, paid_by column.");
   assertEquals(google.requests.some((r) => r.url.includes(":batchUpdate")), false);
 });
+
+Deno.test("deleting a line removes only the table's cells on its row, shifting the rows below up", async () => {
+  const db = fakeDb({ desired: [], managed: [managed({ state: "gone", booking_id: null })] });
+  const google = fakeGoogle([row(THU_15_OCT, 0.625, 1, "Anna"), row(THU_15_OCT, 0.625, 2, "Anna")]);
+
+  assertEquals(await syncSheet(config, db.rpc, () => Promise.resolve(true), google.fetchFn), "synced");
+
+  const batch = google.requests.find((r) => r.url.includes(":batchUpdate"))!;
+  assertEquals((batch.body as { requests: unknown[] }).requests, [{
+    deleteRange: {
+      range: { sheetId: 42, startRowIndex: 4, endRowIndex: 5, startColumnIndex: 1, endColumnIndex: 11 },
+      shiftDimension: "ROWS",
+    },
+  }]);
+});

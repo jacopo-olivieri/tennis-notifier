@@ -37,15 +37,14 @@ def test_a_line_carries_the_amount_only_when_the_system_saw_it(db):
     assert [(l["court"], l["amount"]) for l in lines(db)] == [(2, 9.9), (3, None)]
 
 
-def test_called_off_bookings_have_no_line_and_ended_ones_only_until_written(db):
+def test_called_off_bookings_have_no_line_and_ended_ones_keep_theirs(db):
     o = owner(db)
-    record(db, o, [slot(1, THU_15_OCT, 10), slot(2, THU_15_OCT, 10), slot(3, THU_15_OCT, 10)])
+    record(db, o, [slot(2, THU_15_OCT, 10), slot(3, THU_15_OCT, 10)])
     db.call("call_off", o, [db.one("select id from booking where court = 3")])
-    db.call("record_sheet_sync", [written(db, 1)], [], [])
 
-    db.at("2026-10-15 11:00")
+    db.at("2026-10-15 11:00")  # a change still pending, or a column added after the game, still lands
 
-    assert [l["court"] for l in lines(db)] == [2]  # court 1 was written before it ended
+    assert [l["court"] for l in lines(db)] == [2]
 
 
 def written(db, court, **fields):
@@ -127,14 +126,14 @@ def test_a_line_is_handed_over_as_called_off_or_gone_so_the_run_can_leave_or_del
     assert sorted((m["court"], m["state"]) for m in start(db)["managed"]) == [(2, "called_off"), (3, "gone")]
 
 
-def test_a_line_whose_booking_has_ended_is_no_longer_handed_over(db):
+def test_a_line_whose_booking_has_ended_is_still_handed_over(db):
     o = owner(db)
     record(db, o, [slot(2, THU_15_OCT, 10)])
     db.call("record_sheet_sync", [written(db, 2)], [], [])
 
     db.at("2026-10-15 11:00")
 
-    assert start(db)["managed"] == []
+    assert [m["state"] for m in start(db)["managed"]] == ["live"]
 
 
 def test_warnings_show_to_the_owner_and_keep_the_sheet_checked_without_waking_the_scan(db):
