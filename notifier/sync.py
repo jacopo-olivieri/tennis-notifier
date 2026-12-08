@@ -1,4 +1,4 @@
-"""Retrying calendar invites: when a booking change hasn't reached Google, the scan job asks the Edge Function to send it again. Stdlib only."""
+"""Retrying calendar invites and sheet lines: when a booking change hasn't reached Google, the scan job asks the Edge Function to send it again. Stdlib only."""
 
 import json
 import os

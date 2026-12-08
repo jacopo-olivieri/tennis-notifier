@@ -167,7 +167,8 @@ def test_an_entry_lasts_until_it_ends_and_a_game_under_way_follows_changes_to_la
 
 
 def pending(db):
-    return db.call("sync_pending")
+    """Whether a calendar change is waiting (sync_pending() also counts the sheet's)."""
+    return db.one("select dirty_since is not null from sync_state where target = 'calendar'")
 
 
 def start(db):

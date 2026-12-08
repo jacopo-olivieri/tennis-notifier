@@ -11,7 +11,9 @@ import {
   watchLines, weekCell,
 } from "./watches.js";
 import { inviteLink, inviteToken, memberLine, withoutInvite } from "./invites.js";
-import { bookingLines, bookingRequest, calendarNotice, changeForm, changeRequest, freeWarning, lineIds, playerForm } from "./bookings.js";
+import {
+  bookingLines, bookingRequest, calendarNotice, changeForm, changeRequest, freeWarning, lineIds, playerForm, sheetNotices,
+} from "./bookings.js";
 
 const SESSION_KEY = "court-watch-session";
 const blankPlayer = () => ({ name: "", email: "" });
@@ -246,10 +248,12 @@ async function loadPlayersAndState() {
   if (res) S.state = res.body;
 }
 
-// Asks for calendar invites that haven't gone out to be sent now.
+// Asks for calendar invites and sheet lines that haven't gone out to be sent now, and for
+// the sheet to be checked again while it has warnings.
 async function retrySync() {
   const res = await bookingCall("POST", "/sync", {}, "Couldn't reach the server. Try again.");
-  if (res) show("member", { state: res.body.state, note: res.body.calendar === "synced" ? "Calendar invites sent." : "" });
+  const sent = [res?.body.calendar === "synced" && "Calendar invites sent.", res?.body.sheet === "synced" && "Sheet updated."];
+  if (res) show("member", { state: res.body.state, note: sent.filter(Boolean).join(" ") });
 }
 
 // Adds the player typed into a picker's new-player fields (`key` names the form: newBooking
@@ -459,13 +463,20 @@ function bookingsCard() {
   const row = l => `<div class="booking"><b>${esc(l.label)}</b><span class="muted">${players(l)}${
     owner ? ` · paid by ${l.paid_by ? esc(l.paid_by) : "you"}` : ""}</span>${l.note ? `<span class="note">${esc(l.note)}</span>` : ""}${actions(l)}</div>`;
   const lines = bookingLines(S.state.bookings);
-  const notice = owner && calendarNotice(S.state.calendar);
+  // Calendar invites and sheet lines not sent yet, stuck sending, and the sheet's warnings,
+  // with one Retry now after the last of them.
+  const calendar = owner && calendarNotice(S.state.calendar);
+  const notices = [
+    ...calendar ? [{ banner: calendar.stuck, label: "Stuck.", text: calendar.text }] : [],
+    ...(owner ? sheetNotices(S.state.sheet) : []).map(n => ({ ...n, label: "Sheet." })),
+  ];
   const retry = `<button class="btn ghost" data-act="retry-sync" ${disabled}>Retry now</button>`;
-  const calendar = !notice ? "" : notice.stuck
-    ? `<div class="banner" role="alert"><b>Stuck.</b> ${esc(notice.text)} ${retry}</div>`
-    : `<p class="sub">${esc(notice.text)} ${retry}</p>`;
+  const sync = notices.map((n, i) => {
+    const text = `${esc(n.text)}${i === notices.length - 1 ? ` ${retry}` : ""}`;
+    return n.banner ? `<div class="banner" role="alert"><b>${n.label}</b> ${text}</div>` : `<p class="sub">${text}</p>`;
+  }).join("");
   const warning = S.changeWarning ? `<div class="banner" role="alert"><b>Check this.</b> ${esc(S.changeWarning)}</div>` : "";
-  return `<div class="card"><h2>Upcoming bookings</h2>${calendar}${warning}${
+  return `<div class="card"><h2>Upcoming bookings</h2>${sync}${warning}${
     lines.length ? `<div class="rows">${lines.map(row).join("")}</div>` : `<p class="empty">No bookings yet.</p>`}</div>`;
 }
 

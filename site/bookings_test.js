@@ -1,5 +1,7 @@
 import { assertEquals } from "jsr:@std/assert@1";
-import { bookingLines, bookingRequest, calendarNotice, changeForm, changeRequest, freeWarning, lineIds, playerForm } from "./bookings.js";
+import {
+  bookingLines, bookingRequest, calendarNotice, changeForm, changeRequest, freeWarning, lineIds, playerForm, sheetNotices,
+} from "./bookings.js";
 
 Deno.test("a player form becomes a trimmed name and address", () => {
   assertEquals(playerForm(" Anna ", " anna@example.com "), { player: { name: "Anna", email: "anna@example.com" } });
@@ -182,4 +184,25 @@ Deno.test("stuck sending says what went wrong and how to fix it", () => {
     stuck: true,
     text: "Calendar invites aren't going out (invalid_grant). If Google access was revoked, run scripts/google.sh reauth on your Mac.",
   });
+});
+
+Deno.test("the sheet says nothing once every line is written and nothing needs the owner", () => {
+  assertEquals(sheetNotices({ pending: false, stuck: false, error: null, warnings: [] }), []);
+  assertEquals(sheetNotices(undefined), []);
+});
+
+Deno.test("a sheet line not written yet, then stuck, is said like calendar invites", () => {
+  assertEquals(sheetNotices({ pending: true, stuck: false, error: "503", warnings: [] }), [
+    { banner: false, text: "Sheet lines: not written yet. They're retried automatically." },
+  ]);
+  assertEquals(sheetNotices({ pending: true, stuck: true, error: "The sheet has no table named bookings.", warnings: [] }), [
+    { banner: true, text: "The booking sheet isn't being updated (The sheet has no table named bookings.). If Google access was revoked, run scripts/google.sh reauth on your Mac." },
+  ]);
+});
+
+Deno.test("each sheet warning is a banner of its own", () => {
+  assertEquals(sheetNotices({ pending: false, stuck: false, error: null, warnings: ["Cy has no column in the sheet.", "Set the date column's type."] }), [
+    { banner: true, text: "Cy has no column in the sheet." },
+    { banner: true, text: "Set the date column's type." },
+  ]);
 });

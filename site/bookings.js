@@ -114,3 +114,20 @@ export function calendarNotice(calendar) {
     text: `Calendar invites aren't going out (${calendar.error}). If Google access was revoked, run scripts/google.sh reauth on your Mac.`,
   };
 }
+
+// What the owner's Bookings tab says about the booking sheet, from the state's `sheet`
+// ({pending, stuck, error, warnings}): a list of {banner, text}, empty when there's
+// nothing to say. Not written yet and stuck read as for calendar invites; each warning
+// (a player with no column, say) is a banner, since only the owner can fix it in the sheet.
+export function sheetNotices(sheet) {
+  const notices = [];
+  if (sheet?.stuck) {
+    notices.push({
+      banner: true,
+      text: `The booking sheet isn't being updated (${sheet.error}). If Google access was revoked, run scripts/google.sh reauth on your Mac.`,
+    });
+  } else if (sheet?.pending) {
+    notices.push({ banner: false, text: "Sheet lines: not written yet. They're retried automatically." });
+  }
+  return [...notices, ...(sheet?.warnings ?? []).map(text => ({ banner: true, text }))];
+}

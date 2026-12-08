@@ -3,8 +3,9 @@
 // session token as "Authorization: Bearer <token>", never a Supabase key.
 
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { syncCalendar, type SyncOutcome } from "./calendar.ts";
-import { checkGoogle, type GoogleConfig } from "./google.ts";
+import { syncCalendar } from "./calendar.ts";
+import { checkGoogle, type GoogleConfig, type SyncOutcome } from "./google.ts";
+import { syncSheet } from "./sheet.ts";
 import { sessionToken } from "./session_token.ts";
 import { sendMessage } from "./telegram.ts";
 import { verifyTelegramLogin } from "./telegram_login.ts";
@@ -110,35 +111,36 @@ async function saveWatches(req: Request): Promise<Response> {
   return json({ alert, state: await rpc("member_state", { member_id: memberId }) });
 }
 
-// Sends pending booking changes to the tennis calendar (calendar.ts). Called after every
-// change is saved; a failure leaves the change pending for the scan job's retry, and
-// never fails the request that saved it.
-async function sync(): Promise<SyncOutcome> {
-  try {
-    return await syncCalendar(
-      googleConfig(),
-      rpc,
-      async (chatId, text) => (await sendMessage(BOT_TOKEN, chatId, text)).status === 200,
-    );
-  } catch (e) {
-    console.error(e);
-    return "failed";
-  }
+// Sends pending booking changes to the tennis calendar (calendar.ts) and the booking sheet
+// (sheet.ts). Called after every change is saved; a failure leaves the change pending for
+// the scan job's retry, and never fails the request that saved it.
+async function sync(): Promise<{ calendar: SyncOutcome; sheet: SyncOutcome }> {
+  const notify = async (chatId: number, text: string) => (await sendMessage(BOT_TOKEN, chatId, text)).status === 200;
+  const run = async (target: typeof syncCalendar) => {
+    try {
+      return await target(googleConfig(), rpc, notify);
+    } catch (e) {
+      console.error(e);
+      return "failed" as const;
+    }
+  };
+  return { calendar: await run(syncCalendar), sheet: await run(syncSheet) };
 }
 
-// POST /sync: a retry of whatever is pending → {calendar: outcome}, for the scan job
-// (header X-Sync-Secret) or the owner, who also gets {state}.
+// POST /sync: a retry of whatever is pending → {calendar, sheet: outcome}, for the scan job
+// (header X-Sync-Secret) or the owner, who also gets {state}. The owner's retry also checks
+// the sheet again while it has warnings, such as a player's missing column.
 async function retrySync(req: Request): Promise<Response> {
   const given = req.headers.get("X-Sync-Secret") ?? "";
   // Compared in constant time, so the secret can't be guessed a character at a time.
   let differ = given.length ^ SYNC_SECRET.length;
   for (let i = 0; i < SYNC_SECRET.length; i++) differ |= given.charCodeAt(i) ^ SYNC_SECRET.charCodeAt(i);
   if (SYNC_SECRET && !differ) {
-    return json({ calendar: await sync() });
+    return json(await sync());
   }
   return asOwner(req, async (ownerId) => {
     await rpc("list_players", { owner_id: ownerId }); // refuses anyone but the owner
-    return { calendar: await sync(), state: await rpc("member_state", { member_id: ownerId }) };
+    return { ...await sync(), state: await rpc("member_state", { member_id: ownerId }) };
   });
 }
 
@@ -151,7 +153,7 @@ async function retrySync(req: Request): Promise<Response> {
 // POST /bookings and PATCH /bookings → {warnings, state}, or 409 {error: "refused",
 // message} for a slot that has started or is already booked, or a booking that has
 // started, been called off or can't be corrected (SQLSTATE 55000).
-// POST /bookings/call-off → {state}, or 409 likewise. Each of these sends the change to the tennis calendar after saving it.
+// POST /bookings/call-off → {state}, or 409 likewise. Each of these sends the change to the tennis calendar and the sheet after saving it.
 // GET /google → the Google check (google.ts).
 async function asOwner(req: Request, act: (ownerId: number) => Promise<unknown>): Promise<Response> {
   const memberId = await signedIn(req);

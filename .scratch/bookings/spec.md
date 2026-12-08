@@ -68,8 +68,8 @@ Part 1 is useful without Part 2, because a booking made by hand on Camden Active
 
 ### The sheet
 
-30. As the owner, I want each date and start time to become one line in my existing `bookings` table, with courts joined as "2 & 3", so that the sheet looks the way I already keep it.
-31. As the owner, I want courts paid for by different people at the same time to be separate lines, so that `paid_by` stays one name per line.
+30. As the owner, I want each booking (one court, one hour) to become one line in my existing `bookings` table, so that the sheet stays tidy data I can split costs and filter by. (Revised while building ticket 06: the session had one line per date and start time with courts joined as "2 & 3".)
+31. As the owner, I want `paid_by` to be one name per line, which one line per booking gives without a rule.
 32. As the owner, I want the system to tick each player's box and fill `date`, `time`, `court` and `paid_by`, and never touch `players`, `cost_player` or `notes`, so that my formulas keep working.
 33. As the owner, I want `cost` filled in when the system saw the amount charged and left alone otherwise, so that it never guesses a price.
 34. As the owner, I want a warning on the Bookings tab when a player has no column in the sheet, so that I know to add the column, after which the tick appears.
@@ -115,7 +115,7 @@ All dates and hours are London-local, as in v1.
 - `booking_player(booking_id, player_id)`.
 - `hold(id, pay_url, camden_ref, amount, expires_at, created_at, dismissed_at null)` and `hold_slot(hold_id, court, date, hour)`: one hold is one basket, which may contain several courts.
 - `calendar_entry(id, google_event_id, date, start_hour, end_hour, courts, guests, content_hash)`: what was last sent to Google, so the next run can work out the difference.
-- `sheet_line(id, date, hour, paid_by_name, cost_written, content_hash)`: the lines the system manages and the key it last wrote them under.
+- `sheet_line(id, booking_id, date, hour, court, paid_by, cost_written, content_hash)`: the lines the system manages, the booking each is for, and the key it last wrote them under.
 - `sync_state(target, dirty_since, failures, last_error, notified_at)`: one row each for `calendar` and `sheet`. Any change to bookings, their players or the player list marks both dirty.
 
 ### How bookings become calendar entries
@@ -137,18 +137,18 @@ Each entry has the title `Tennis · Court 2 · Lincoln's Inn Fields` (or `Courts
 
 ### How bookings become sheet lines
 
-`sheet_lines()` groups bookings by date, hour and who paid. Each line has the courts in ascending order joined by ` & `, the payer's name, the players, and the total amount when every booking in the line has one.
+**One line per booking** (one court, one hour), decided with the owner while building ticket 06 (2026-12-08), in place of one line per date, hour and payer with courts joined as "2 & 3". It keeps `court` a plain number, makes `paid_by` one name per line without a rule, and lets a corrected booking move its own line and a deleted one remove it. The owner reshapes past lines in the sheet to match.
 
-`planSheet(desired, header, rows, managed)` is a pure function returning cell writes:
+`sheet_lines()` returns one line per live booking: its date, hour and court, the payer's name (the owner's first name when the owner paid), the players, and the amount when the system saw it.
+
+`planSheet(desired, table, managed, players)` is a pure function returning cell writes:
 
 - Columns are found by header: `date`, `time`, `court`, `paid_by`, `cost`, and one per player, matched to the player's first name without regard to case. Other columns are never written.
-- A line is found by the key it was last written under (date, time and payer). A line that isn't found is appended.
-- Tick boxes are written for every player column on a managed line. `cost` is written only when the known total differs from what the system last wrote.
-- Dates and times are sent in a form Sheets parses whatever the sheet's locale.
-- Players with no matching column are returned as warnings, shown on the Bookings tab.
-- A called-off booking leaves its line as it is, and the system stops managing it.
-
-Splitting lines by payer wasn't asked in the session. It follows the sheet's own precedent (two lines on 27 Oct with different payers), so confirm it with the owner when building.
+- A line is found by the key it was last written under (date, time, court and payer), so a corrected booking (same id, new slot) rewrites its line. A line that isn't found is appended.
+- Tick boxes are written for every player column on a managed line. `cost` is written only when the system saw the amount and it differs from what was last written.
+- Dates and times are written as the sheet's serial numbers, which mean the same whatever the sheet's locale; the `date` and `time` columns must be Date and Time columns, or a warning says so.
+- Players with no matching column are returned as warnings, shown on the Bookings tab. Retry now checks the sheet again.
+- A called-off booking leaves its line as it is, and the system stops managing it. A booking a correction deleted has its line deleted.
 
 ### Google access
 
@@ -232,7 +232,7 @@ Tests check behaviour at the same three seams as v1.
 
 1. **SQL functions against a real Postgres** (the main seam):
    - **Calendar entries:** the three examples above; a player on two courts at once; three back-to-back hours; an hour removed from the middle of a stretch; a booking with no players; a player without an email; called-off and started bookings excluded.
-   - **Sheet lines:** two courts at one hour; two payers at one hour; amounts summed only when all are known.
+   - **Sheet lines:** one line per booking with its payer and players; amounts only when known; called-off, ended and deleted bookings.
    - **Rules:** owner-only refusals; no recording or player changes once a slot has started; the free-slot warning; deleting a player; members never receive emails or holds.
    - **Holds:** confirming creates bookings with shared amounts; expiry; dismissal; one run at a time.
    - **Sync marks:** dirty on every kind of change; cleared only when nothing changed meanwhile; the stuck notice once after 5 failures and at once on revoked access.

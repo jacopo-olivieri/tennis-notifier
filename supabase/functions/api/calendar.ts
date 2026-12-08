@@ -3,7 +3,7 @@
 // Google sends the calendar invites, their updates and their withdrawals, because every
 // write notifies all guests.
 
-import { accessToken, type GoogleConfig } from "./google.ts";
+import { accessToken, type GoogleConfig, GoogleTrouble, type Rpc, syncTarget, type SyncOutcome } from "./google.ts";
 
 // One entry from calendar_entries(): a stretch of hours on a date, its courts, the guests'
 // email addresses and every booking it covers.
@@ -126,13 +126,6 @@ export function planCalendar(desired: Planned[], sent: Sent[]): Plan {
 
 // --- talking to Google ----------------------------------------------------------------
 
-// A Google failure; `revoked` when only re-authorising can fix it.
-export class GoogleTrouble extends Error {
-  constructor(message: string, readonly revoked = false) {
-    super(message);
-  }
-}
-
 const TIMEOUT_MS = 20_000;
 
 // The calendar API for one access token. Every write notifies all guests.
@@ -189,7 +182,6 @@ function eventsApi(config: GoogleConfig, token: string, fetchFn: typeof fetch) {
   };
 }
 
-type Rpc = (fn: string, args: Record<string, unknown>) => Promise<unknown>;
 type Run = { as_of: number; desired: Entry[]; sent: Sent[] };
 
 // Applies one run's plan, recording each change as soon as Google has it, so a run that
@@ -214,35 +206,15 @@ async function applyRun(run: Run, config: GoogleConfig, rpc: Rpc, fetchFn: typeo
   }
 }
 
-export type SyncOutcome = "idle" | "synced" | "pending" | "failed";
-
-// Sends whatever is pending to Google: "idle" when nothing was (or another run is under
-// way), "synced", "pending" when bookings kept changing for 3 runs in a row, "failed"
-// when Google couldn't be reached. A failure is counted, and the owner is told once it
-// is stuck (`notify` sends mark_sync_failed's message and says whether it went; if not,
-// the next failure tries again). Never throws for Google trouble; the booking it follows
-// is already saved.
-export async function syncCalendar(
+// Sends whatever is pending to the tennis calendar (syncTarget says how).
+export function syncCalendar(
   config: GoogleConfig,
   rpc: Rpc,
   notify: (chatId: number, text: string) => Promise<boolean>,
   fetchFn: typeof fetch = fetch,
 ): Promise<SyncOutcome> {
-  for (let round = 0; round < 3; round++) {
+  return syncTarget("calendar", rpc, notify, async () => {
     const run = await rpc("start_calendar_sync", {}) as Run | null;
-    if (!run) return round ? "synced" : "idle";
-    try {
-      if (Object.values(config).some((v) => !v)) throw new GoogleTrouble("Google isn't set up yet: run scripts/google.sh.");
-      await applyRun(run, config, rpc, fetchFn);
-    } catch (e) {
-      const trouble = e instanceof GoogleTrouble ? e : new GoogleTrouble(String((e as Error)?.message ?? e));
-      const notice = await rpc("mark_sync_failed", {
-        target: "calendar", error: trouble.message, revoked: trouble.revoked,
-      }) as { chat_id: number; text: string } | null;
-      if (notice && !await notify(notice.chat_id, notice.text)) await rpc("notice_unsent", { target: "calendar" });
-      return "failed";
-    }
-    if (await rpc("mark_synced", { target: "calendar", as_of: run.as_of })) return "synced";
-  }
-  return "pending";
+    return run && { as_of: run.as_of, apply: () => applyRun(run, config, rpc, fetchFn) };
+  }, config);
 }
