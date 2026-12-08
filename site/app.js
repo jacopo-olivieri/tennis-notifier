@@ -1,14 +1,16 @@
 // Court Watch: signing in with Telegram, then the member's watched hours: a week grid for
-// weekly ones and a calendar for single dates. The owner also gets a Members tab for invite
-// links and the member list. The session token lives in localStorage for its 30 days;
-// everything else comes from the Edge Function. What the grid, calendar and panel show is
-// worked out in watches.js; invite links in invites.js.
+// weekly ones and a calendar for single dates. Every member gets a Bookings tab; the owner's
+// also holds the player list. The owner also gets a Members tab for invite links and the
+// member list. The session token lives in localStorage for its 30 days; everything else
+// comes from the Edge Function. What the grid, calendar and panel show is worked out in
+// watches.js; invite links in invites.js; the player form in bookings.js.
 
 import {
   WEEKDAYS, byDateHour, calendar, changes, courtPage, dayHours, dayLabel, gridHours, hh, keyOf, londonNow, opensOn, upcoming,
   watchLines, weekCell,
 } from "./watches.js";
 import { inviteLink, inviteToken, memberLine, withoutInvite } from "./invites.js";
+import { playerForm } from "./bookings.js";
 
 const SESSION_KEY = "court-watch-session";
 const UNREACHABLE = "Couldn't reach the server. Try again in a minute.";
@@ -23,6 +25,9 @@ const S = {
   invite: inviteToken(location.href), // the raw token from an invite link, kept until login
   team: null, // the owner's Members tab: {members, invites} from GET /members
   newInvite: null, // the invite just made, {id, link}; its token can't be fetched again
+  players: null, // the owner's player list from GET /players: [{id, name, email}]
+  newPlayer: { name: "", email: "" }, // the add form as typed, kept across re-renders
+  editing: null, // the player being edited: {id, name, email} as typed
 };
 
 const BALL = `<svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><circle cx="15" cy="15" r="14" fill="var(--acc)"/><path d="M5 6.5c5 3 6.5 12 0 17M25 6.5c-5 3-6.5 12 0 17" fill="none" stroke="var(--acc-fg)" stroke-width="1.6" stroke-linecap="round"/></svg>`;
@@ -140,14 +145,15 @@ function logOut() {
   session.set(null);
   show("signedout", {
     state: null, saved: new Set(), draft: new Set(), focus: null, tab: "weekly", date: null, hourFocus: null, note: "", team: null, newInvite: null,
+    players: null, newPlayer: { name: "", email: "" }, editing: null,
   });
 }
 
 // The owner's calls: the reply, or null after showing what went wrong. A 401 means the
 // session ended.
-async function ownerCall(method, path, failed) {
+async function ownerCall(method, path, failed, body) {
   try {
-    const res = await api(method, path);
+    const res = await api(method, path, body);
     if (res.status === 401) { logOut(); return null; }
     if (res.status !== 200) { show("member", { error: failed }); return null; }
     return res;
@@ -163,14 +169,20 @@ async function loadTeam() {
   if (res) { S.team = res.body; render(); }
 }
 
-// One change to the members or invites, then the lists again; the reply, or null if it failed.
-async function ownerAction(method, path, failed) {
+async function loadPlayers() {
+  const res = await ownerCall("GET", "/players", "Couldn't load the players. Try again.");
+  if (res) { S.players = res.body; render(); }
+}
+
+// One change, then the lists it touches again (the members and invites unless `reload` says
+// otherwise); the reply, or null if it failed.
+async function ownerAction(method, path, failed, { body, reload = loadTeam } = {}) {
   if (S.busy) return null;
-  S.busy = true;
+  Object.assign(S, { busy: true, error: "" });
   render();
-  const res = await ownerCall(method, path, failed);
+  const res = await ownerCall(method, path, failed, body);
   if (res) {
-    await loadTeam();
+    await reload();
     S.busy = false;
     render();
   }
@@ -193,6 +205,26 @@ function removeMember(id) {
   const m = S.team.members.find(m => m.id === id);
   if (S.busy || !confirm(`Remove ${m.first_name}? Their watches and alert history go too, and they'll need a new invite to come back.`)) return;
   return ownerAction("DELETE", `/members/${id}`, "Couldn't remove them. Try again.");
+}
+
+// Saves the add form (no id) or the player being edited, after checking the fields here.
+async function savePlayer(form) {
+  const { id, name, email } = form;
+  const checked = playerForm(name, email);
+  if (checked.error) return show("member", { error: checked.error });
+  const res = await ownerAction(id ? "PATCH" : "POST", id ? `/players/${id}` : "/players",
+    "Couldn't save that player. Try again.", { body: checked.player, reload: loadPlayers });
+  if (res) {
+    if (id) S.editing = null;
+    else S.newPlayer = { name: "", email: "" };
+    render();
+  }
+}
+
+function deletePlayer(id) {
+  const p = S.players.find(p => p.id === id);
+  if (S.busy || !confirm(`Delete ${p.name} from your players?`)) return;
+  return ownerAction("DELETE", `/players/${id}`, "Couldn't delete them. Try again.", { reload: loadPlayers });
 }
 
 async function copyLink() {
@@ -272,7 +304,7 @@ function tabs() {
   const { weekly, single } = watchLines(S.draft, S.state.availability);
   const tab = (key, label, n) => `<button role="tab" class="${S.tab === key ? "on" : ""}" data-tab="${key}" aria-selected="${S.tab === key}">${label}${n ? `<span class="count">${n}</span>` : ""}</button>`;
   return `<div class="tabs" role="tablist">${tab("weekly", "Weekly", weekly.length)}${tab("dates", "Single dates", single.length)}${
-    S.state.member.is_owner ? tab("members", "Members", S.team?.members.length) : ""}</div>`;
+    tab("bookings", "Bookings")}${S.state.member.is_owner ? tab("members", "Members", S.team?.members.length) : ""}</div>`;
 }
 
 function membersCard() {
@@ -296,6 +328,29 @@ function invitesCard() {
   return `<div class="card"><h2>Invite links</h2><p class="sub">Each link lets one friend in.</p>
     <button class="btn" data-act="create-invite" ${S.busy || !S.team ? "disabled" : ""}>Create invite link</button>${made}
     ${invites.length ? `<div class="sec">Not used yet</div><div class="rows">${invites.map(row).join("")}</div>` : ""}</div>`;
+}
+
+// Recording and listing bookings comes next; for now the tab says so.
+function bookingsCard() {
+  return `<div class="card"><h2>Upcoming bookings</h2><p class="empty">No bookings yet.</p></div>`;
+}
+
+// The owner's address book. Email addresses appear only here, for the owner.
+function playersCard() {
+  const disabled = S.busy || !S.players ? "disabled" : "";
+  const fields = (form, kind) => `<input data-field="${kind}.name" value="${esc(form.name)}" placeholder="Name" aria-label="Name" autocomplete="off">
+    <input data-field="${kind}.email" value="${esc(form.email)}" placeholder="Email (optional)" aria-label="Email address" inputmode="email" autocomplete="off">`;
+  const row = p => S.editing?.id === p.id
+    ? `<div><form class="playerform" data-form="edit">${fields(S.editing, "editing")}
+        <button class="btn primary" ${disabled}>Save</button><button type="button" class="btn ghost" data-act="cancel-edit">Cancel</button></form></div>`
+    : `<div><span>${esc(p.name)} <span class="muted">${p.email ? esc(p.email) : "no email"}</span></span><span class="row-r">
+        <button class="btn ghost" data-act="edit-player" data-id="${p.id}" ${disabled}>Edit</button>
+        <button class="btn ghost" data-act="delete-player" data-id="${p.id}" ${disabled}>Delete</button></span></div>`;
+  const list = !S.players ? `<p class="empty">Loading…</p>`
+    : S.players.length ? `<div class="rows">${S.players.map(row).join("")}</div>` : `<p class="empty">No players yet.</p>`;
+  return `<div class="card"><h2>Players</h2><p class="sub">Only you see this list. Players with an email address will get calendar invites.</p>
+    <form class="playerform" data-form="add">${fields(S.newPlayer, "newPlayer")}<button class="btn" ${disabled}>Add</button></form>
+    <div class="sec">Your players</div>${list}</div>`;
 }
 
 function datesCard() {
@@ -383,6 +438,8 @@ function member() {
       ? `<div class="layout"><div>${weeklyCard()}</div><div class="side"><div id="detail-wide">${detailCard(false)}</div>${watchesCard()}</div></div>`
       : S.tab === "dates"
       ? `<div class="layout"><div>${datesCard()}</div><div class="side">${dayCard()}${watchesCard()}</div></div>`
+      : S.tab === "bookings"
+      ? `<div class="layout"><div>${bookingsCard()}</div><div class="side">${m.is_owner ? playersCard() : ""}</div></div>`
       : `<div class="layout"><div>${membersCard()}</div><div class="side">${invitesCard()}</div></div>`}
     ${footer()}</div>${bottomBar()}`;
 }
@@ -446,9 +503,11 @@ document.addEventListener("click", e => {
   const tab = e.target.closest("[data-tab]");
   if (tab) {
     // Leaving the tab drops the new link: it was there to be copied once.
-    Object.assign(S, { tab: tab.dataset.tab, menu: false, newInvite: null });
+    Object.assign(S, { tab: tab.dataset.tab, menu: false, newInvite: null, editing: null });
     render();
-    return S.tab === "members" ? loadTeam() : undefined;
+    if (S.tab === "members") return loadTeam();
+    if (S.tab === "bookings" && S.state.member.is_owner) return loadPlayers();
+    return;
   }
   const day = e.target.closest(".day");
   if (day) { Object.assign(S, { date: day.dataset.date, hourFocus: null }); return render(); }
@@ -478,7 +537,26 @@ document.addEventListener("click", e => {
   if (act === "create-invite") return createInvite();
   if (act === "revoke") return revokeInvite(Number(target.dataset.id));
   if (act === "remove-member") return removeMember(Number(target.dataset.id));
+  if (act === "edit-player") {
+    const p = S.players.find(p => p.id === Number(target.dataset.id));
+    Object.assign(S, { editing: { id: p.id, name: p.name, email: p.email ?? "" }, error: "" });
+    return render();
+  }
+  if (act === "cancel-edit") { S.editing = null; return render(); }
+  if (act === "delete-player") return deletePlayer(Number(target.dataset.id));
   if (S.menu && !e.target.closest(".menu-pop")) { S.menu = false; render(); }
+});
+
+// The player forms: what's typed is kept in S, so a re-render doesn't lose it.
+document.addEventListener("input", e => {
+  const [form, field] = e.target.dataset?.field?.split(".") ?? [];
+  if (form && S[form]) S[form][field] = e.target.value;
+});
+document.addEventListener("submit", e => {
+  const form = e.target.dataset.form;
+  if (!form) return;
+  e.preventDefault();
+  if (!S.busy) savePlayer(form === "edit" ? S.editing : S.newPlayer);
 });
 
 load();

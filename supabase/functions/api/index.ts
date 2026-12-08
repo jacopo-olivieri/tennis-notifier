@@ -17,7 +17,7 @@ const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SE
 const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, content-type",
-  "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
+  "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE, OPTIONS",
 };
 
 function json(body: unknown, status = 200): Response {
@@ -94,20 +94,37 @@ async function saveWatches(req: Request): Promise<Response> {
   return json({ alert, state: await rpc("member_state", { member_id: memberId }) });
 }
 
-// The owner's endpoints: the SQL functions refuse anyone else with 42501, which is a 403.
+// The owner's endpoints: the SQL functions refuse anyone else with 42501, which is a 403,
+// and refuse bad data (22…, 23…) as a 400. An act may return its own Response.
 // GET /members → {members, invites}; POST /invites → {id, token, expires_at};
 // DELETE /members/:id and DELETE /invites/:id → {}.
+// GET /players → [{id, name, email}]; POST /players and PATCH /players/:id {name, email}
+// → the player, or 404 for one that's gone; DELETE /players/:id → {}.
 async function asOwner(req: Request, act: (ownerId: number) => Promise<unknown>): Promise<Response> {
   const memberId = await signedIn(req);
   if (memberId === null || !await rpc("member_state", { member_id: memberId })) {
     return json({ error: "signed_out" }, 401);
   }
   try {
-    return json(await act(memberId) ?? {});
+    const result = await act(memberId);
+    return result instanceof Response ? result : json(result ?? {});
   } catch (e) {
-    if ((e as { code?: string }).code === "42501") return json({ error: "owner_only" }, 403);
+    const code = (e as { code?: string }).code ?? "";
+    if (code === "42501") return json({ error: "owner_only" }, 403);
+    if (/^2[23]/.test(code)) return json({ error: "bad_request" }, 400);
     throw e;
   }
+}
+
+// Adds the player when `playerId` is null. The body is {name, email}; email may be
+// missing, null or blank for a player without one.
+async function savePlayer(req: Request, ownerId: number, playerId: number | null): Promise<unknown> {
+  const body = await req.json().catch(() => null);
+  if (typeof body?.name !== "string" || (body.email != null && typeof body.email !== "string")) {
+    return json({ error: "bad_request" }, 400);
+  }
+  const saved = await rpc("save_player", { owner_id: ownerId, player_id: playerId, name: body.name, email: body.email ?? null });
+  return saved ?? json({ error: "not_found" }, 404);
 }
 
 function ownerRoute(req: Request, route: string): Promise<Response> | null {
@@ -118,9 +135,14 @@ function ownerRoute(req: Request, route: string): Promise<Response> | null {
     }));
   }
   if (route === "POST /invites") return asOwner(req, (ownerId) => rpc("create_invite", { owner_id: ownerId }));
-  const [, resource, id] = route.match(/^DELETE \/(members|invites)\/(\d+)$/) ?? [];
+  if (route === "GET /players") return asOwner(req, (ownerId) => rpc("list_players", { owner_id: ownerId }));
+  if (route === "POST /players") return asOwner(req, (ownerId) => savePlayer(req, ownerId, null));
+  const [, playerId] = route.match(/^PATCH \/players\/(\d+)$/) ?? [];
+  if (playerId) return asOwner(req, (ownerId) => savePlayer(req, ownerId, Number(playerId)));
+  const [, resource, id] = route.match(/^DELETE \/(members|invites|players)\/(\d+)$/) ?? [];
   if (resource === "members") return asOwner(req, (ownerId) => rpc("remove_member", { owner_id: ownerId, member_id: Number(id) }));
   if (resource === "invites") return asOwner(req, (ownerId) => rpc("revoke_invite", { owner_id: ownerId, invite_id: Number(id) }));
+  if (resource === "players") return asOwner(req, (ownerId) => rpc("delete_player", { owner_id: ownerId, player_id: Number(id) }));
   return null;
 }
 

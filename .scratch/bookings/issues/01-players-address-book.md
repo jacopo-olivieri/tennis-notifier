@@ -4,10 +4,26 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] The owner can add a player with a name and an optional email address, rename one, change or clear the address, and delete one
-- [ ] Every player function refuses anyone but the owner with SQLSTATE 42501, which the API returns as 403
-- [ ] No response to a non-owner ever contains a player's email address
-- [ ] The site has a Bookings tab; for the owner it shows the player list with add, edit and delete
-- [ ] SQL tests cover saving, editing, deleting, an empty email, and the non-owner refusals
+- [x] The owner can add a player with a name and an optional email address, rename one, change or clear the address, and delete one
+- [x] Every player function refuses anyone but the owner with SQLSTATE 42501, which the API returns as 403
+- [x] No response to a non-owner ever contains a player's email address
+- [x] The site has a Bookings tab; for the owner it shows the player list with add, edit and delete
+- [x] SQL tests cover saving, editing, deleting, an empty email, and the non-owner refusals
+
+## Comments
+
+**2026-12-08:** Implemented. Still to do by hand:
+1. Apply `supabase/migrations/20261208000000_players.sql` in the Supabase SQL editor.
+2. Redeploy the function: `npx supabase functions deploy api --project-ref <ref> --no-verify-jwt`. CORS now allows PATCH.
+3. Push main so Pages publishes `site/`.
+
+- **SQL** (new migration, with 21 tests in `tests/db/test_players.py`):
+  - `player(id, name, email null, created_at)`, RLS on with no policies, like every table.
+  - `save_player(owner_id, player_id, name, email)` adds a player when `player_id` is null and otherwise replaces their name and address. It returns null for a player that's gone. Both values are trimmed. A blank address is stored as none. A blank name, or an address that isn't one, is refused with SQLSTATE 23514.
+  - `delete_player` and `list_players` (sorted by name, ignoring case). All three refuse anyone but the owner with 42501, so no member's response can carry an email address.
+  - Deleting a player doesn't yet touch bookings: there are none until ticket 02, and ticket 03 takes them off upcoming ones.
+- **Edge Function:** `GET /players`, `POST /players`, `PATCH /players/:id` (404 if gone) and `DELETE /players/:id`. The owner routes now turn SQLSTATE 22…/23… into 400.
+- **Site:** a Bookings tab for every member. It shows "Upcoming bookings" (empty until ticket 02). The owner also gets a Players card with add, inline edit and delete. `site/bookings.js` checks the form before sending, with 4 `deno test`s.
+- Checked in a browser against a stub API: add, a refused address, edit, clearing an address, delete, and a member's view showing no player list.
