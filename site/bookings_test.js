@@ -1,5 +1,5 @@
 import { assertEquals } from "jsr:@std/assert@1";
-import { bookingLines, bookingRequest, freeWarning, playerForm } from "./bookings.js";
+import { bookingLines, bookingRequest, changeForm, changeRequest, freeWarning, playerForm } from "./bookings.js";
 
 Deno.test("a player form becomes a trimmed name and address", () => {
   assertEquals(playerForm(" Anna ", " anna@example.com "), { player: { name: "Anna", email: "anna@example.com" } });
@@ -117,4 +117,28 @@ Deno.test("the warning names each slot the latest check shows free", () => {
   assertEquals(freeWarning([]), "");
   assertEquals(freeWarning([{ court: 2, date: "2026-11-12", hour: 15 }, { court: 3, date: "2026-11-12", hour: 15 }]),
     "Saved, but the latest check shows Court 2 at 15:00 on Thu 12 Nov and Court 3 at 15:00 on Thu 12 Nov as free. Check you have the right court and date.");
+});
+
+// --- changing a line's players and note --------------------------------------------
+
+const owned = (id, court, hour, player_ids, extra = {}) =>
+  b(court, "2026-11-12", hour, player_ids.map(i => ["Anna", "Bob", "Anna"][i - 1]), { id, player_ids, paid_by: null, ...extra });
+
+Deno.test("the owner's bookings merge only when the same players are on them, not just the same names", () => {
+  assertEquals(labels([owned(1, 2, 15, [1, 2]), owned(2, 3, 15, [2, 3])]),
+    ["Thu 12 Nov 15:00 · Court 2", "Thu 12 Nov 15:00 · Court 3"]);
+});
+
+Deno.test("changing a line starts from its players and note", () => {
+  const [line] = bookingLines([owned(7, 2, 15, [1, 2], { note: "balls" }), owned(8, 3, 15, [1, 2], { note: "balls" })]);
+  assertEquals(changeForm(line), { ids: [7, 8], players: [1, 2], note: "balls" });
+});
+
+Deno.test("a line without players or a note starts blank", () => {
+  assertEquals(changeForm(bookingLines([owned(7, 2, 15, [])])[0]), { ids: [7], players: [], note: "" });
+});
+
+Deno.test("a change applies to every booking on the line, with the note trimmed", () => {
+  assertEquals(changeRequest({ ids: [7, 8], players: [2], note: "  bring balls " }), { ids: [7, 8], players: [2], note: "bring balls" });
+  assertEquals(changeRequest({ ids: [7], players: [], note: " " }), { ids: [7], players: [], note: null });
 });

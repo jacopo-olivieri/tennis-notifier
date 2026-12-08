@@ -1,7 +1,8 @@
 // Court Watch: signing in with Telegram, then the member's watched hours: a week grid for
 // weekly ones and a calendar for single dates. Every member gets a Bookings tab listing
-// upcoming bookings; the owner's also holds the record-a-booking form and the player list. The owner also gets a Members tab for invite links and the
-// member list. The session token lives in localStorage for its 30 days; everything else
+// upcoming bookings; the owner's also holds the record-a-booking form, the player list and,
+// on each line, Change and Call off. The owner also gets a Members tab for invite links
+// and the member list. The session token lives in localStorage for its 30 days; everything else
 // comes from the Edge Function. What the grid, calendar and panel show is worked out in
 // watches.js; invite links in invites.js; bookings and the player form in bookings.js.
 
@@ -10,12 +11,13 @@ import {
   watchLines, weekCell,
 } from "./watches.js";
 import { inviteLink, inviteToken, memberLine, withoutInvite } from "./invites.js";
-import { bookingLines, bookingRequest, freeWarning, playerForm } from "./bookings.js";
+import { bookingLines, bookingRequest, changeForm, changeRequest, freeWarning, playerForm } from "./bookings.js";
 
 const SESSION_KEY = "court-watch-session";
 const blankPlayer = () => ({ name: "", email: "" });
-// paid_by is the select's value: "" for the owner, else a player id.
-const blankBooking = () => ({ date: "", hours: [], courts: [], players: [], paid_by: "", note: "" });
+// paid_by is the select's value: "" for the owner, else a player id. newName and newEmail
+// are the picker's new-player fields, as in every form with a player picker.
+const blankBooking = () => ({ date: "", hours: [], courts: [], players: [], paid_by: "", note: "", newName: "", newEmail: "" });
 const UNREACHABLE = "Couldn't reach the server. Try again in a minute.";
 const WEEKDAY_PLURALS = ["Mondays", "Tuesdays", "Wednesdays", "Thursdays", "Fridays", "Saturdays", "Sundays"];
 const S = {
@@ -33,6 +35,7 @@ const S = {
   editing: null, // the player being edited: {id, name, email} as typed
   newBooking: blankBooking(), // the owner's record-a-booking form as chosen
   bookingWarning: "", // after recording slots the latest check shows free: what to double-check
+  change: null, // the line whose players and note are being changed: changeForm (bookings.js) plus newName, newEmail
 };
 
 const BALL = `<svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><circle cx="15" cy="15" r="14" fill="var(--acc)"/><path d="M5 6.5c5 3 6.5 12 0 17M25 6.5c-5 3-6.5 12 0 17" fill="none" stroke="var(--acc-fg)" stroke-width="1.6" stroke-linecap="round"/></svg>`;
@@ -150,7 +153,7 @@ function logOut() {
   session.set(null);
   show("signedout", {
     state: null, saved: new Set(), draft: new Set(), focus: null, tab: "weekly", date: null, hourFocus: null, note: "", team: null, newInvite: null,
-    players: null, newPlayer: blankPlayer(), editing: null, newBooking: blankBooking(), bookingWarning: "",
+    players: null, newPlayer: blankPlayer(), editing: null, newBooking: blankBooking(), bookingWarning: "", change: null,
   });
 }
 
@@ -226,10 +229,30 @@ async function savePlayer(form) {
   }
 }
 
+// Deleting a player takes them off bookings that haven't started, so the list is reloaded too.
 function deletePlayer(id) {
   const p = S.players.find(p => p.id === id);
-  if (S.busy || !confirm(`Delete ${p.name} from your players?`)) return;
-  return ownerAction("DELETE", `/players/${id}`, "Couldn't delete them. Try again.", { reload: loadPlayers });
+  if (S.busy || !confirm(`Delete ${p.name} from your players? They come off bookings that haven't started.`)) return;
+  return ownerAction("DELETE", `/players/${id}`, "Couldn't delete them. Try again.", {
+    reload: async () => {
+      await loadPlayers();
+      const res = await ownerCall("GET", "/state", "Couldn't load the bookings. Try again.");
+      if (res) S.state = res.body;
+    },
+  });
+}
+
+// Adds the player typed into a picker's new-player fields (`key` names the form: newBooking
+// or change) and chooses them on that form.
+async function quickPlayer(key) {
+  const form = S[key];
+  const checked = playerForm(form.newName, form.newEmail);
+  if (checked.error) return show("member", { error: checked.error });
+  const res = await ownerAction("POST", "/players", "Couldn't add that player. Try again.", { body: checked.player, reload: loadPlayers });
+  if (res && S[key] === form) {
+    Object.assign(form, { players: [...form.players, res.body.id], newName: "", newEmail: "" });
+    render();
+  }
 }
 
 // Records the form's courts and hours. A slot that has started or is already booked is
@@ -240,18 +263,43 @@ async function recordBooking() {
   const { newBooking } = S;
   const checked = bookingRequest({ ...newBooking, paid_by: newBooking.paid_by ? Number(newBooking.paid_by) : null }, londonNow());
   if (checked.error) return show("member", { error: checked.error });
-  Object.assign(S, { busy: true, error: "", bookingWarning: "" });
+  S.bookingWarning = "";
+  const res = await bookingCall("POST", "/bookings", checked.body, "Couldn't record that booking. Try again.");
+  if (!res) return;
+  const warning = freeWarning(res.body.warnings);
+  show("member", { state: res.body.state, newBooking: blankBooking(), bookingWarning: warning, note: warning ? "" : "Booking recorded." });
+}
+
+// A change to bookings: the reply, or null after showing what went wrong. A refusal (409),
+// for a booking that has started, been called off or been booked already, shows the
+// server's words.
+async function bookingCall(method, path, body, failed) {
+  if (S.busy) return null;
+  Object.assign(S, { busy: true, error: "" });
   render();
   try {
-    const res = await api("POST", "/bookings", checked.body);
-    if (res.status === 401) return logOut();
-    if (res.status === 409) return show("member", { error: res.body.message });
-    if (res.status !== 200) return show("member", { error: "Couldn't record that booking. Try again." });
-    const warning = freeWarning(res.body.warnings);
-    show("member", { state: res.body.state, newBooking: blankBooking(), bookingWarning: warning, note: warning ? "" : "Booking recorded." });
+    const res = await api(method, path, body);
+    if (res.status === 401) { logOut(); return null; }
+    if (res.status === 409) { show("member", { error: res.body.message }); return null; }
+    if (res.status !== 200) { show("member", { error: failed }); return null; }
+    return res;
   } catch {
     show("member", { error: UNREACHABLE });
+    return null;
   }
+}
+
+// Sets the players and note of every booking on the line being changed.
+async function saveChange() {
+  const res = await bookingCall("PATCH", "/bookings", changeRequest(S.change), "Couldn't change that booking. Try again.");
+  if (res) show("member", { state: res.body.state, change: null, note: "Booking changed." });
+}
+
+// Calls off every booking on a line. Nothing changes on Camden Active or in the sheet.
+async function callOff(ids, label) {
+  if (S.busy || !confirm(`Call off ${label}? It leaves everyone's list. Nothing changes on Camden Active.`)) return;
+  const res = await bookingCall("POST", "/bookings/call-off", { ids }, "Couldn't call that off. Try again.");
+  if (res) show("member", { state: res.body.state, change: S.change?.ids.some(id => ids.includes(id)) ? null : S.change, note: "Called off." });
 }
 
 async function copyLink() {
@@ -357,12 +405,38 @@ function invitesCard() {
     ${invites.length ? `<div class="sec">Not used yet</div><div class="rows">${invites.map(row).join("")}</div>` : ""}</div>`;
 }
 
-// Every member's list, merged into lines (bookings.js). The owner also sees who paid.
+// The owner's player choices for a form (`key`: newBooking or change), with fields to add
+// a new player there and then, who is chosen at once.
+function playerPicker(key) {
+  const form = S[key];
+  const disabled = S.busy ? "disabled" : "";
+  const picks = !S.players ? `<p class="empty">Loading…</p>`
+    : S.players.length ? S.players.map(p => `<button type="button" class="pick ${form.players.includes(p.id) ? "on" : ""}" data-act="booking-pick"
+        data-for="${key}" data-list="players" data-value="${p.id}" aria-pressed="${form.players.includes(p.id)}" ${disabled}>${esc(p.name)}</button>`).join("")
+    : `<p class="empty">No players yet. You can save now and choose players later.</p>`;
+  return `<div class="picks">${picks}</div>
+    <div class="quickplayer"><input data-field="${key}.newName" value="${esc(form.newName)}" placeholder="New player" aria-label="New player's name" autocomplete="off" ${disabled}>
+      <input data-field="${key}.newEmail" value="${esc(form.newEmail)}" placeholder="Email (optional)" aria-label="New player's email address" inputmode="email" autocomplete="off" ${disabled}>
+      <button type="button" class="btn ghost" data-act="quick-player" data-for="${key}" ${disabled}>Add</button></div>`;
+}
+
+// Every member's list, merged into lines (bookings.js). The owner also sees who paid, and
+// can change a line's players and note, or call it off.
 function bookingsCard() {
   const owner = S.state.member.is_owner;
+  const disabled = S.busy ? "disabled" : "";
   const players = l => l.players.length ? esc(l.players.join(", ")) : "No players yet";
+  const ids = l => l.bookings.map(x => x.id).join(" ");
+  const changing = l => S.change && String(S.change.ids) === String(l.bookings.map(x => x.id));
+  const actions = l => !owner ? "" : changing(l)
+    ? `<form class="recform changeform" data-form="change"><div class="sec">Players</div>${playerPicker("change")}
+        <label>Note <input data-field="change.note" value="${esc(S.change.note)}" placeholder="Optional, e.g. bring balls" autocomplete="off" ${disabled}></label>
+        <span class="row-r"><button class="btn primary" ${disabled}>${S.busy ? "Saving…" : "Save"}</button>
+        <button type="button" class="btn ghost" data-act="cancel-change" ${disabled}>Cancel</button></span></form>`
+    : `<span class="row-r"><button class="btn ghost" data-act="change-line" data-ids="${ids(l)}" ${disabled}>Change</button>
+        <button class="btn ghost" data-act="call-off" data-ids="${ids(l)}" data-label="${esc(l.label)}" ${disabled}>Call off</button></span>`;
   const row = l => `<div class="booking"><b>${esc(l.label)}</b><span class="muted">${players(l)}${
-    owner ? ` · paid by ${l.paid_by ? esc(l.paid_by) : "you"}` : ""}</span>${l.note ? `<span class="note">${esc(l.note)}</span>` : ""}</div>`;
+    owner ? ` · paid by ${l.paid_by ? esc(l.paid_by) : "you"}` : ""}</span>${l.note ? `<span class="note">${esc(l.note)}</span>` : ""}${actions(l)}</div>`;
   const lines = bookingLines(S.state.bookings);
   return `<div class="card"><h2>Upcoming bookings</h2>${
     lines.length ? `<div class="rows">${lines.map(row).join("")}</div>` : `<p class="empty">No bookings yet.</p>`}</div>`;
@@ -375,17 +449,14 @@ function recordCard() {
   const today = londonNow().date;
   const disabled = S.busy ? "disabled" : "";
   const pick = (list, value, text) => `<button type="button" class="pick ${newBooking[list].includes(value) ? "on" : ""}" data-act="booking-pick"
-    data-list="${list}" data-value="${value}" aria-pressed="${newBooking[list].includes(value)}" ${disabled}>${text}</button>`;
-  const players = !S.players ? `<p class="empty">Loading…</p>`
-    : S.players.length ? S.players.map(p => pick("players", p.id, esc(p.name))).join("")
-    : `<p class="empty">No players yet: add them under Players. You can record now and choose players later.</p>`;
+    data-for="newBooking" data-list="${list}" data-value="${value}" aria-pressed="${newBooking[list].includes(value)}" ${disabled}>${text}</button>`;
   const payer = id => `<option value="${id}" ${String(newBooking.paid_by) === String(id) ? "selected" : ""}>`;
   return `<div class="card"><h2>Record a booking</h2><p class="sub">For courts you've booked and paid for on Camden Active.</p>
     <form class="recform" data-form="record">
       <label>Date <input type="date" data-field="newBooking.date" value="${esc(newBooking.date)}" min="${today}" max="${esc(S.state.window_end)}" ${disabled}></label>
       <div class="sec">Hours</div><div class="picks">${gridHours(S.state.availability, []).map(h => pick("hours", h, hh(h))).join("")}</div>
       <div class="sec">Courts</div><div class="picks">${[1, 2, 3].map(c => pick("courts", c, `Court ${c}`)).join("")}</div>
-      <div class="sec">Players</div><div class="picks">${players}</div>
+      <div class="sec">Players</div>${playerPicker("newBooking")}
       <label>Paid by <select data-field="newBooking.paid_by" ${disabled}>${payer("")}Me</option>${
         (S.players ?? []).map(p => `${payer(p.id)}${esc(p.name)}</option>`).join("")}</select></label>
       <label>Note <input data-field="newBooking.note" value="${esc(newBooking.note)}" placeholder="Optional, e.g. bring balls" autocomplete="off" ${disabled}></label>
@@ -563,7 +634,7 @@ document.addEventListener("click", e => {
   const tab = e.target.closest("[data-tab]");
   if (tab) {
     // Leaving the tab drops the new link: it was there to be copied once.
-    Object.assign(S, { tab: tab.dataset.tab, menu: false, newInvite: null, editing: null });
+    Object.assign(S, { tab: tab.dataset.tab, menu: false, newInvite: null, editing: null, change: null });
     render();
     if (S.tab === "members") return loadTeam();
     if (S.tab === "bookings" && S.state.member.is_owner) return loadPlayers();
@@ -605,11 +676,20 @@ document.addEventListener("click", e => {
   if (act === "cancel-edit") { S.editing = null; return render(); }
   if (act === "delete-player") return deletePlayer(Number(target.dataset.id));
   if (act === "booking-pick") {
-    const { list, value } = target.dataset;
-    const chosen = S.newBooking[list], v = Number(value);
-    S.newBooking[list] = chosen.includes(v) ? chosen.filter(x => x !== v) : [...chosen, v];
+    const { for: key, list, value } = target.dataset;
+    const chosen = S[key][list], v = Number(value);
+    S[key][list] = chosen.includes(v) ? chosen.filter(x => x !== v) : [...chosen, v];
     return render();
   }
+  if (act === "quick-player") return quickPlayer(target.dataset.for);
+  if (act === "change-line") {
+    const ids = target.dataset.ids.split(" ").map(Number);
+    const line = bookingLines(S.state.bookings).find(l => String(l.bookings.map(x => x.id)) === String(ids));
+    Object.assign(S, { change: { ...changeForm(line), newName: "", newEmail: "" }, error: "", note: "" });
+    return render();
+  }
+  if (act === "cancel-change") { S.change = null; return render(); }
+  if (act === "call-off") return callOff(target.dataset.ids.split(" ").map(Number), target.dataset.label);
   if (S.menu && !e.target.closest(".menu-pop")) { S.menu = false; render(); }
 });
 
@@ -622,7 +702,11 @@ document.addEventListener("submit", e => {
   const form = e.target.dataset.form;
   if (!form) return;
   e.preventDefault();
+  // Enter in a picker's new-player fields adds the player rather than saving the form.
+  const [key, field] = document.activeElement?.dataset?.field?.split(".") ?? [];
+  if (field === "newName" || field === "newEmail") return S.busy ? undefined : quickPlayer(key);
   if (form === "record") return recordBooking();
+  if (form === "change") return saveChange();
   if (!S.busy) savePlayer(form === "edit" ? S.editing : S.newPlayer);
 });
 

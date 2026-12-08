@@ -102,7 +102,9 @@ async function saveWatches(req: Request): Promise<Response> {
 // GET /players → [{id, name, email}]; POST /players and PATCH /players/:id {name, email}
 // → the player, or 404 for one that's gone; DELETE /players/:id → {}.
 // POST /bookings → {warnings, state}, or 409 {error: "refused", message} for a slot that
-// has started or is already booked (SQLSTATE 55000).
+// has started or is already booked (SQLSTATE 55000). PATCH /bookings and
+// POST /bookings/call-off → {state}, or 409 likewise for a booking that has started or
+// been called off.
 async function asOwner(req: Request, act: (ownerId: number) => Promise<unknown>): Promise<Response> {
   const memberId = await signedIn(req);
   if (memberId === null || !await rpc("member_state", { member_id: memberId })) {
@@ -146,6 +148,25 @@ async function recordBookings(req: Request, ownerId: number): Promise<unknown> {
   return { warnings: result.warnings, state: await rpc("member_state", { member_id: ownerId }) };
 }
 
+// Sets the players and note of bookings. The body is {ids: [booking ids], players: [ids],
+// note}. A body that isn't one is sent on with no bookings, so set_booking_players still
+// refuses a non-owner (403) before the data (400).
+async function setBookingPlayers(req: Request, ownerId: number): Promise<unknown> {
+  const body = await req.json().catch(() => null);
+  const ok = Array.isArray(body?.ids) && Array.isArray(body?.players) && (body.note == null || typeof body.note === "string");
+  await rpc("set_booking_players", {
+    owner_id: ownerId, booking_ids: ok ? body.ids : null, players: ok ? body.players : null, note: ok ? body.note ?? null : null,
+  });
+  return { state: await rpc("member_state", { member_id: ownerId }) };
+}
+
+// Calls bookings off. The body is {ids: [booking ids]}, checked as above.
+async function callOff(req: Request, ownerId: number): Promise<unknown> {
+  const body = await req.json().catch(() => null);
+  await rpc("call_off", { owner_id: ownerId, booking_ids: Array.isArray(body?.ids) ? body.ids : null });
+  return { state: await rpc("member_state", { member_id: ownerId }) };
+}
+
 function ownerRoute(req: Request, route: string): Promise<Response> | null {
   if (route === "GET /members") {
     return asOwner(req, async (ownerId) => ({
@@ -157,6 +178,8 @@ function ownerRoute(req: Request, route: string): Promise<Response> | null {
   if (route === "GET /players") return asOwner(req, (ownerId) => rpc("list_players", { owner_id: ownerId }));
   if (route === "POST /players") return asOwner(req, (ownerId) => savePlayer(req, ownerId, null));
   if (route === "POST /bookings") return asOwner(req, (ownerId) => recordBookings(req, ownerId));
+  if (route === "PATCH /bookings") return asOwner(req, (ownerId) => setBookingPlayers(req, ownerId));
+  if (route === "POST /bookings/call-off") return asOwner(req, (ownerId) => callOff(req, ownerId));
   const [, playerId] = route.match(/^PATCH \/players\/(\d+)$/) ?? [];
   if (playerId) return asOwner(req, (ownerId) => savePlayer(req, ownerId, Number(playerId)));
   const [, resource, id] = route.match(/^DELETE \/(members|invites|players)\/(\d+)$/) ?? [];

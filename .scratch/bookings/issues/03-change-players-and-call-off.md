@@ -4,13 +4,48 @@
 
 **Blocked by:** 02
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] The owner can set the players and note of one or several bookings at once; this is refused once a booking has started
-- [ ] A new player can be created from the player picker while recording or editing a booking
-- [ ] Calling off marks the booking called off; it disappears from every member's list and nothing else about it changes
-- [ ] Deleting a player removes them from bookings that haven't started and leaves started ones as they were
-- [ ] Deleting a player who paid for a booking doesn't turn it into one the owner paid for. Today `booking.paid_by` is set to null, which means the owner, when the payer is deleted (ticket 02 review)
-- [ ] `housekeep()` deletes bookings 30 days after their hour and nothing sooner
-- [ ] Only the owner can do any of this
-- [ ] SQL tests cover the started-booking refusal, calling off, the player deletion rule and the 30-day boundary
+- [x] The owner can set the players and note of one or several bookings at once; this is refused once a booking has started
+- [x] A new player can be created from the player picker while recording or editing a booking
+- [x] Calling off marks the booking called off; it disappears from every member's list and nothing else about it changes
+- [x] Deleting a player removes them from bookings that haven't started and leaves started ones as they were
+- [x] Deleting a player who paid for a booking doesn't turn it into one the owner paid for. Today `booking.paid_by` is set to null, which means the owner, when the payer is deleted (ticket 02 review)
+- [x] `housekeep()` deletes bookings 30 days after their hour and nothing sooner
+- [x] Only the owner can do any of this
+- [x] SQL tests cover the started-booking refusal, calling off, the player deletion rule and the 30-day boundary
+
+## Comments
+
+**2026-12-08:** Implemented. Still to do by hand:
+1. Apply `supabase/migrations/20261208180000_change_bookings.sql` in the Supabase SQL editor.
+2. Redeploy the function: `npx supabase functions deploy api --project-ref <ref> --no-verify-jwt`.
+3. Push main so Pages publishes `site/`.
+
+- **SQL** (new migration, with 12 tests in `tests/db/test_change_bookings.py`):
+  - `set_booking_players(owner_id, booking_ids, players, note)` replaces the players and note of every booking listed. The note is in the signature because the ticket asks for it.
+  - `call_off(owner_id, booking_ids)` sets `called_off_at` and nothing else. The slot is free to record again.
+  - Both go through `changeable_bookings`. An unknown id, or none, is bad data (22023). A booking that has started or been called off is refused with 55000 and a message such as "Court 2 at 15:00 on Thu 15 Oct has already started.", and nothing changes. Calling off a started booking is refused too: the site never shows one, and its invites are past.
+  - Deleting a player takes them off bookings that haven't started.
+    - A player still named on a booking (as a player on a started one, or as the payer of any) is kept, marked `deleted_at`, so the payer stays the payer. One named nowhere is deleted outright.
+    - A deleted player is out of `list_players` and can't be saved.
+    - A trigger refuses a deleted player as a booking's player or payer, with the same 23503 as an unknown one.
+    - The foreign keys no longer cascade or set null.
+  - `housekeep()` deletes bookings once 30 days have passed since their hour started, called off or not. Then it deletes marked players no booking names any more.
+- **Edge Function:**
+  - `PATCH /bookings {ids, players, note}` and `POST /bookings/call-off {ids}` both return `{state}`.
+  - A refusal is 409 `{error: "refused", message}`, as for recording.
+- **Site:**
+  - Each line of the owner's Bookings list has Change and Call off.
+    - Change opens the players and note in place, for every booking on the line.
+    - Call off asks first.
+  - Both player pickers (record and change) have New player and Email fields with an Add button. The new player is chosen at once. Enter in those fields adds the player, not the form.
+  - Deleting a player reloads the bookings too.
+  - The owner's bookings merge into a line only when the player ids match, not just the names.
+  - New helpers `changeForm` and `changeRequest`, with 4 new `deno test`s.
+- Checked in a browser against a stub API:
+  - Adding "Cy" from the change form chose them.
+  - Saving sent `{ids: [1, 2], players: [1, 4], note: "rackets"}` and showed "Booking changed.".
+  - Call off removed the line.
+  - Deleting Anna showed "No players yet" on her booking.
+  - A plain member sees no Change, Call off or Add.

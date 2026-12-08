@@ -13,14 +13,14 @@ export function playerForm(name, email) {
   return { player };
 }
 
-// Upcoming bookings ({court, date, hour, players, note, paid_by?} from GET /state) as the
-// lines the tab shows, in date and time order. Bookings on the same date with the same
-// players, note and payer merge: first side-by-side courts at one hour, then back-to-back
+// Upcoming bookings ({court, date, hour, players, note, and for the owner id, paid_by and
+// player_ids} from GET /state) as the lines the tab shows, in date and time order.
+// Bookings on the same date with the same players, note and payer merge: first side-by-side courts at one hour, then back-to-back
 // hours with the same courts. Hours on different courts stay apart, so a line never names
 // a court that isn't booked for all of its hours. Each line is {label, date, start, end,
 // courts, players, note, paid_by, bookings}, e.g. "Thu 12 Nov 15:00–17:00 · Courts 2 & 3".
 export function bookingLines(bookings) {
-  const groupOf = x => JSON.stringify([x.date, x.players, x.note, x.paid_by]);
+  const groupOf = x => JSON.stringify([x.date, x.players, x.player_ids, x.note, x.paid_by]);
   const hours = new Map(); // one per group and hour, with its bookings
   for (const x of bookings) {
     const key = `${groupOf(x)}|${x.hour}`;
@@ -72,4 +72,16 @@ export function freeWarning(warnings) {
   const listed = warnings.map(slotText);
   const all = listed.length > 1 ? `${listed.slice(0, -1).join(", ")} and ${listed.at(-1)}` : listed[0];
   return `Saved, but the latest check shows ${all} as free. Check you have the right court and date.`;
+}
+
+// The owner's change form for a line, to start from: {ids, players, note}, where ids are
+// the line's bookings and players their player ids. Every booking on a line has the same
+// players and note.
+export function changeForm(line) {
+  return { ids: line.bookings.map(x => x.id), players: [...line.bookings[0].player_ids], note: line.note ?? "" };
+}
+
+// The change form as the body of PATCH /bookings, which sets every booking on the line.
+export function changeRequest({ ids, players, note }) {
+  return { ids, players, note: note.trim() || null };
 }
