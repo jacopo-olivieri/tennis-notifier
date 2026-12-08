@@ -70,7 +70,7 @@
   - Publish app stayed greyed out until the Branding page had a home page, a privacy policy link (both the Pages site) and `jacopo-olivieri.github.io` as an authorised domain.
   - The first consent attempt, made before publishing took effect, was refused with "Access blocked … being tested" (403 access_denied).
   - After publishing, Google's token response had no `refresh_token_expires_in`, so **the access does not lapse after 7 days**.
-- **Calendar invite to the owner:** an event on the tennis calendar with the owner's own address as guest **does appear on their main calendar**, with the Tennis calendar hidden. Whether the invitation email arrived wasn't checked.
+- **Calendar invite to the owner:** an event on the tennis calendar with the owner's own address as guest **does appear on their main calendar**, with the Tennis calendar hidden. No invitation email reached the owner, as expected: their own account owns the sending calendar, and Google doesn't email a calendar's owner about its own events. Other players' addresses do get the email; ticket 05 checks this with a test booking invited to a second address.
   - The owner asked whether these could go to a calendar called "Personal". Google puts an invitation on the guest's primary calendar, and neither side can choose another. The app's `calendar.app.created` scope couldn't write elsewhere anyway. If "Personal" is the primary calendar, renamed, that's where they already land.
 - **The owner-only check passed:**
   - "✓ The tennis calendar answers: Tennis".
