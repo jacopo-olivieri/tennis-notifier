@@ -3,6 +3,7 @@
 // session token as "Authorization: Bearer <token>", never a Supabase key.
 
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { syncCalendar, type SyncOutcome } from "./calendar.ts";
 import { checkGoogle, type GoogleConfig } from "./google.ts";
 import { sessionToken } from "./session_token.ts";
 import { sendMessage } from "./telegram.ts";
@@ -10,6 +11,8 @@ import { verifyTelegramLogin } from "./telegram_login.ts";
 
 const BOT_TOKEN = Deno.env.get("TELEGRAM_BOT_TOKEN")!;
 const SESSION_SECRET = Deno.env.get("SESSION_SECRET")!;
+// Shared with the scan job, which asks for a retry with it when a change is pending.
+const SYNC_SECRET = Deno.env.get("SYNC_SECRET") ?? "";
 // Set by scripts/google.sh; until then GET /google says to run it. Read on each use, so a
 // re-authorised refresh token is picked up.
 function googleConfig(): GoogleConfig {
@@ -107,6 +110,34 @@ async function saveWatches(req: Request): Promise<Response> {
   return json({ alert, state: await rpc("member_state", { member_id: memberId }) });
 }
 
+// Sends pending booking changes to the tennis calendar (calendar.ts). Called after every
+// change is saved; a failure leaves the change pending for the scan job's retry, and
+// never fails the request that saved it.
+async function sync(): Promise<SyncOutcome> {
+  try {
+    return await syncCalendar(googleConfig(), rpc, (chatId, text) => sendMessage(BOT_TOKEN, chatId, text));
+  } catch (e) {
+    console.error(e);
+    return "failed";
+  }
+}
+
+// POST /sync: a retry of whatever is pending → {calendar: outcome}, for the scan job
+// (header X-Sync-Secret) or the owner, who also gets {state}.
+async function retrySync(req: Request): Promise<Response> {
+  const given = req.headers.get("X-Sync-Secret") ?? "";
+  // Compared in constant time, so the secret can't be guessed a character at a time.
+  let differ = given.length ^ SYNC_SECRET.length;
+  for (let i = 0; i < SYNC_SECRET.length; i++) differ |= given.charCodeAt(i) ^ SYNC_SECRET.charCodeAt(i);
+  if (SYNC_SECRET && !differ) {
+    return json({ calendar: await sync() });
+  }
+  return asOwner(req, async (ownerId) => {
+    await rpc("list_players", { owner_id: ownerId }); // refuses anyone but the owner
+    return { calendar: await sync(), state: await rpc("member_state", { member_id: ownerId }) };
+  });
+}
+
 // The owner's endpoints: the SQL functions refuse anyone else with 42501, which is a 403,
 // and refuse bad data (22…, 23…) as a 400. An act may return its own Response.
 // GET /members → {members, invites}; POST /invites → {id, token, expires_at};
@@ -116,7 +147,8 @@ async function saveWatches(req: Request): Promise<Response> {
 // POST /bookings → {warnings, state}, or 409 {error: "refused", message} for a slot that
 // has started or is already booked (SQLSTATE 55000). PATCH /bookings and
 // POST /bookings/call-off → {state}, or 409 likewise for a booking that has started or
-// been called off. GET /google → the Google check (google.ts).
+// been called off. Each of these sends the change to the tennis calendar after saving it.
+// GET /google → the Google check (google.ts).
 async function asOwner(req: Request, act: (ownerId: number) => Promise<unknown>): Promise<Response> {
   const memberId = await signedIn(req);
   if (memberId === null || !await rpc("member_state", { member_id: memberId })) {
@@ -143,7 +175,9 @@ async function savePlayer(req: Request, ownerId: number, playerId: number | null
   const saved = await rpc("save_player", {
     owner_id: ownerId, player_id: playerId, name: ok ? body.name : null, email: ok ? body.email ?? null : null,
   });
-  return saved ?? json({ error: "not_found" }, 404);
+  if (!saved) return json({ error: "not_found" }, 404);
+  await sync();
+  return saved;
 }
 
 // Records bookings made by hand. The body is {slots: [{court, date, hour}], players: [ids],
@@ -157,6 +191,7 @@ async function recordBookings(req: Request, ownerId: number): Promise<unknown> {
     owner_id: ownerId, slots: ok ? body.slots : null, players: ok ? body.players ?? [] : null,
     paid_by: ok ? body.paid_by ?? null : null, note: ok ? body.note ?? null : null,
   }) as { warnings: unknown[] };
+  await sync();
   return { warnings: result.warnings, state: await rpc("member_state", { member_id: ownerId }) };
 }
 
@@ -169,6 +204,7 @@ async function setBookingPlayers(req: Request, ownerId: number): Promise<unknown
   await rpc("set_booking_players", {
     owner_id: ownerId, booking_ids: ok ? body.ids : null, players: ok ? body.players : null, note: ok ? body.note ?? null : null,
   });
+  await sync();
   return { state: await rpc("member_state", { member_id: ownerId }) };
 }
 
@@ -176,6 +212,7 @@ async function setBookingPlayers(req: Request, ownerId: number): Promise<unknown
 async function callOff(req: Request, ownerId: number): Promise<unknown> {
   const body = await req.json().catch(() => null);
   await rpc("call_off", { owner_id: ownerId, booking_ids: Array.isArray(body?.ids) ? body.ids : null });
+  await sync();
   return { state: await rpc("member_state", { member_id: ownerId }) };
 }
 
@@ -209,7 +246,13 @@ function ownerRoute(req: Request, route: string): Promise<Response> | null {
   const [, resource, id] = route.match(/^DELETE \/(members|invites|players)\/(\d+)$/) ?? [];
   if (resource === "members") return asOwner(req, (ownerId) => rpc("remove_member", { owner_id: ownerId, member_id: Number(id) }));
   if (resource === "invites") return asOwner(req, (ownerId) => rpc("revoke_invite", { owner_id: ownerId, invite_id: Number(id) }));
-  if (resource === "players") return asOwner(req, (ownerId) => rpc("delete_player", { owner_id: ownerId, player_id: Number(id) }));
+  if (resource === "players") {
+    return asOwner(req, async (ownerId) => {
+      await rpc("delete_player", { owner_id: ownerId, player_id: Number(id) });
+      await sync();
+      return {};
+    });
+  }
   return null;
 }
 
@@ -221,6 +264,7 @@ Deno.serve(async (req) => {
     if (route === "POST /login") return await login(req);
     if (route === "GET /state") return await state(req);
     if (route === "POST /watches") return await saveWatches(req);
+    if (route === "POST /sync") return await retrySync(req);
     const owned = ownerRoute(req, route);
     if (owned) return await owned;
     return json({ error: "not_found" }, 404);

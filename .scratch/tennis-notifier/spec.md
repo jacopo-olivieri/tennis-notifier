@@ -264,8 +264,8 @@ Both checks notify only the owner, through Healthchecks' own Telegram integratio
 
 | Where | What |
 |---|---|
-| GitHub secrets | Bot token, Supabase URL, Supabase service key, the two Healthchecks ping URLs |
-| Edge Function | Bot token, session secret (the service role is built in); for bookings, the Google client id, client secret and refresh token, the tennis calendar id and the sheet id |
+| GitHub secrets | Bot token, Supabase URL, Supabase service key, the two Healthchecks ping URLs; for bookings, the sync secret |
+| Edge Function | Bot token, session secret (the service role is built in); for bookings, the Google client id, client secret and refresh token, the tennis calendar id and the sheet id, and the sync secret |
 | cron-job.org | The dispatch PAT |
 | Local `.env` | The cron-job.org API key, which can read the PAT in the jobs (used by `scripts/go_live.sh rotate`) |
 | Local `.env` (bookings) | The Google project id, client id and client secret, the tennis calendar id and the sheet id, for re-running `scripts/google.sh`. Not the refresh token, which only the Edge Function holds |
@@ -298,6 +298,9 @@ Nothing about members is stored in the repo.
    - The script creates the "Tennis" calendar, sets the Google secrets on the `api` function and redeploys it.
    - It ends with the owner-only check (`GET /google`): the calendar answers, and which of the sheet's `bookings` table columns (`date`, `time`, `court`, `paid_by`, `cost` and one per player's first name) are there. Run it alone with `scripts/google.sh check`.
 10. **Re-authorising Google:** if the owner revokes the app's access (Google Account → Security → Third-party connections), changes the scopes, or leaves the access unused for 6 months, Google refuses the refresh token and calendar invites and sheet lines stop; bookings still save. Run `scripts/google.sh reauth`: it runs the consent flow again, replaces the `GOOGLE_REFRESH_TOKEN` secret, redeploys `api` so no running instance keeps the old token, and runs the check. Don't re-run consent in a loop: Google drops the oldest tokens beyond its limit per account and client.
+11. **Calendar invites (bookings):** every booking change is saved first and sent to the tennis calendar after, in the same request. When Google can't be reached the change stays pending, the Bookings tab says "not sent yet", and each `scan` run asks `POST /sync` to retry, only when `sync_pending()` says something is waiting. After 5 failures in a row, or at once when access is revoked, the owner gets one Telegram message and a banner; a success clears both.
+   - The `scan` job and the `api` function share `SYNC_SECRET`, a random string (`openssl rand -hex 32`), set as a GitHub secret and an Edge Function secret.
+   - A stuck banner that says `invalid_grant` means step 10. Anything else usually clears by itself; "Retry now" on the banner tries at once.
 
 ## Testing Decisions
 

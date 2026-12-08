@@ -1,4 +1,4 @@
-"""The `scan` job: unless a release holds the night, read all three courts, record them in the snapshot, send the alerts and the 20:00 heads-up, and ping Healthchecks."""
+"""The `scan` job: unless a release holds the night, read all three courts, record them in the snapshot, send the alerts and the 20:00 heads-up, ping Healthchecks, and retry calendar invites that haven't gone out."""
 
 import json
 import os
@@ -8,6 +8,7 @@ import time
 from notifier.health import ping, should_ping
 from notifier.scraper import COURTS, REQUEST_GAP, scan_court
 from notifier.supabase import rpc
+from notifier.sync import retry_sync
 from notifier.telegram import send_message
 
 
@@ -31,6 +32,8 @@ def main():
         ping("scan")
     else:
         print("ping: withheld")
+    # After the ping, which Google's trouble must never withhold.
+    retry_sync()
     if result.get("failed"):
         sys.exit("some courts could not be recorded")
 

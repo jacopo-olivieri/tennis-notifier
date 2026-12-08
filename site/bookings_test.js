@@ -1,5 +1,5 @@
 import { assertEquals } from "jsr:@std/assert@1";
-import { bookingLines, bookingRequest, changeForm, changeRequest, freeWarning, lineIds, playerForm } from "./bookings.js";
+import { bookingLines, bookingRequest, calendarNotice, changeForm, changeRequest, freeWarning, lineIds, playerForm } from "./bookings.js";
 
 Deno.test("a player form becomes a trimmed name and address", () => {
   assertEquals(playerForm(" Anna ", " anna@example.com "), { player: { name: "Anna", email: "anna@example.com" } });
@@ -144,4 +144,23 @@ Deno.test("a line without players or a note starts blank", () => {
 Deno.test("a change applies to every booking on the line, with the note trimmed", () => {
   assertEquals(changeRequest({ ids: [7, 8], players: [2], note: "  bring balls " }), { ids: [7, 8], players: [2], note: "bring balls" });
   assertEquals(changeRequest({ ids: [7], players: [], note: " " }), { ids: [7], players: [], note: null });
+});
+
+Deno.test("nothing is said about calendar invites once they've gone out", () => {
+  assertEquals(calendarNotice({ pending: false, stuck: false, error: null }), null);
+  assertEquals(calendarNotice(undefined), null);
+});
+
+Deno.test("a change Google hasn't had yet is marked not sent yet", () => {
+  assertEquals(calendarNotice({ pending: true, stuck: false, error: "503 Backend Error" }), {
+    stuck: false,
+    text: "Calendar invites: not sent yet. They're retried automatically.",
+  });
+});
+
+Deno.test("stuck sending says what went wrong and how to fix it", () => {
+  assertEquals(calendarNotice({ pending: true, stuck: true, error: "invalid_grant" }), {
+    stuck: true,
+    text: "Calendar invites aren't going out (invalid_grant). If Google access was revoked, run scripts/google.sh reauth on your Mac.",
+  });
 });

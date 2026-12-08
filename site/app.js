@@ -11,7 +11,7 @@ import {
   watchLines, weekCell,
 } from "./watches.js";
 import { inviteLink, inviteToken, memberLine, withoutInvite } from "./invites.js";
-import { bookingLines, bookingRequest, changeForm, changeRequest, freeWarning, lineIds, playerForm } from "./bookings.js";
+import { bookingLines, bookingRequest, calendarNotice, changeForm, changeRequest, freeWarning, lineIds, playerForm } from "./bookings.js";
 
 const SESSION_KEY = "court-watch-session";
 const blankPlayer = () => ({ name: "", email: "" });
@@ -222,7 +222,7 @@ async function savePlayer(form) {
   const checked = playerForm(name, email);
   if (checked.error) return show("member", { error: checked.error });
   const res = await ownerAction(id ? "PATCH" : "POST", id ? `/players/${id}` : "/players",
-    "Couldn't save that player. Try again.", { body: checked.player, reload: loadPlayers });
+    "Couldn't save that player. Try again.", { body: checked.player, reload: loadPlayersAndState });
   if (res) {
     if (id) S.editing = null;
     else S.newPlayer = blankPlayer();
@@ -234,13 +234,21 @@ async function savePlayer(form) {
 function deletePlayer(id) {
   const p = S.players.find(p => p.id === id);
   if (S.busy || !confirm(`Delete ${p.name} from your players? They come off bookings that haven't started.`)) return;
-  return ownerAction("DELETE", `/players/${id}`, "Couldn't delete them. Try again.", {
-    reload: async () => {
-      await loadPlayers();
-      const res = await ownerCall("GET", "/state", "Couldn't load the bookings. Try again.");
-      if (res) S.state = res.body;
-    },
-  });
+  return ownerAction("DELETE", `/players/${id}`, "Couldn't delete them. Try again.", { reload: loadPlayersAndState });
+}
+
+// A player's name and address are on their bookings and calendar invites, so saving or
+// deleting one reloads the bookings and whether the invites went out.
+async function loadPlayersAndState() {
+  await loadPlayers();
+  const res = await ownerCall("GET", "/state", "Couldn't load the bookings. Try again.");
+  if (res) S.state = res.body;
+}
+
+// Asks for calendar invites that haven't gone out to be sent now.
+async function retrySync() {
+  const res = await bookingCall("POST", "/sync", {}, "Couldn't reach the server. Try again.");
+  if (res) show("member", { state: res.body.state, note: res.body.calendar === "synced" ? "Calendar invites sent." : "" });
 }
 
 // Adds the player typed into a picker's new-player fields (`key` names the form: newBooking
@@ -430,7 +438,12 @@ function bookingsCard() {
   const row = l => `<div class="booking"><b>${esc(l.label)}</b><span class="muted">${players(l)}${
     owner ? ` · paid by ${l.paid_by ? esc(l.paid_by) : "you"}` : ""}</span>${l.note ? `<span class="note">${esc(l.note)}</span>` : ""}${actions(l)}</div>`;
   const lines = bookingLines(S.state.bookings);
-  return `<div class="card"><h2>Upcoming bookings</h2>${
+  const notice = owner && calendarNotice(S.state.calendar);
+  const retry = `<button class="btn ghost" data-act="retry-sync" ${disabled}>Retry now</button>`;
+  const calendar = !notice ? "" : notice.stuck
+    ? `<div class="banner" role="alert"><b>Stuck.</b> ${esc(notice.text)} ${retry}</div>`
+    : `<p class="sub">${esc(notice.text)} ${retry}</p>`;
+  return `<div class="card"><h2>Upcoming bookings</h2>${calendar}${
     lines.length ? `<div class="rows">${lines.map(row).join("")}</div>` : `<p class="empty">No bookings yet.</p>`}</div>`;
 }
 
@@ -680,6 +693,7 @@ document.addEventListener("click", e => {
     return render();
   }
   if (act === "close-change") { S.change = null; return render(); }
+  if (act === "retry-sync") return retrySync();
   if (act === "call-off") return callOff(target.dataset.ids.split(",").map(Number), target.dataset.label);
   if (S.menu && !e.target.closest(".menu-pop")) { S.menu = false; render(); }
 });

@@ -6,13 +6,42 @@
 
 **Status:** ready-for-agent
 
-- [ ] `calendar_entries()` returns one entry per player per unbroken stretch on a date, merged across back-to-back hours and side-by-side courts, and groups players whose stretch and courts are identical into one entry; the spec's three examples each produce the entries it lists
-- [ ] Bookings with no players produce an entry with no guests; players with no email are named in the entry's text only; called-off and started bookings produce nothing
-- [ ] Each event has the spec's title, the venue, London start and end times, the players per hour and the owner's note, and notifies all guests
-- [ ] `planCalendar` updates an existing entry in place when its stretch grows, shrinks or changes courts while keeping guests, deletes an entry whose last guest left, and plans nothing when nothing changed
-- [ ] Recording, changing players, calling off, and saving (renaming, changing the address) or deleting a player each reach Google in the same request when it is available; `save_player` and `delete_player` (ticket 01) must mark the sync dirty too
-- [ ] When Google fails, the booking is still saved, the Bookings tab shows "not sent yet" to the owner, and the regular check triggers a retry only when something is pending
-- [ ] After 5 failures in a row, or at once when Google reports access revoked, the owner gets one Telegram message and a banner; a later success clears both
-- [ ] Google trouble never withholds a Healthchecks ping
-- [ ] SQL tests cover the entry rules and the pending and stuck marks; `planCalendar` is tested as a pure function
+- [x] `calendar_entries()` returns one entry per player per unbroken stretch on a date, merged across back-to-back hours and side-by-side courts, and groups players whose stretch and courts are identical into one entry; the spec's three examples each produce the entries it lists
+- [x] Bookings with no players produce an entry with no guests; players with no email are named in the entry's text only; called-off and started bookings produce nothing
+- [x] Each event has the spec's title, the venue, London start and end times, the players per hour and the owner's note, and notifies all guests
+- [x] `planCalendar` updates an existing entry in place when its stretch grows, shrinks or changes courts while keeping guests, deletes an entry whose last guest left, and plans nothing when nothing changed
+- [x] Recording, changing players, calling off, and saving (renaming, changing the address) or deleting a player each reach Google in the same request when it is available; `save_player` and `delete_player` (ticket 01) must mark the sync dirty too
+- [x] When Google fails, the booking is still saved, the Bookings tab shows "not sent yet" to the owner, and the regular check triggers a retry only when something is pending
+- [x] After 5 failures in a row, or at once when Google reports access revoked, the owner gets one Telegram message and a banner; a later success clears both
+- [x] Google trouble never withholds a Healthchecks ping
+- [x] SQL tests cover the entry rules and the pending and stuck marks; `planCalendar` is tested as a pure function
 - [ ] Checked by hand: a test booking inviting a second address arrives, updates when an hour is added, and is withdrawn on call-off; the ticket records how it looks for a non-Google address
+
+## Comments
+
+**2026-12-09:** Implemented. Still to do before it's live, and the last box: set `SYNC_SECRET`, apply the migration, deploy `api`, then the hand check (below).
+
+- **SQL** (`20261209000000_calendar_invites.sql`):
+  - `calendar_entries()` merges each player's hours into stretches (gaps-and-islands), groups players with the same date, start, end and courts, and lists every booking it covers with all its players and its note. Bookings with no players merge the same way into entries with no guests; they're never grouped with players.
+  - **A stretch under way is left alone.** Stretches are worked out from every live booking on today or later, and an entry whose start has passed is dropped with everything it covers. Dropping only the started hours, as "from bookings that haven't started" reads, would shorten a game in progress (10–12 becoming 11–12) or send a second invite for the rest of it.
+  - `calendar_entry` keeps what was sent. `sync_state` has one `calendar` row; ticket 06 adds `sheet`, and the same triggers mark it.
+  - Statement triggers on `booking`, `booking_player` and `player` mark every target dirty and count the change. So `save_player` and `delete_player` mark it with no change to ticket 01's functions.
+  - `mark_synced(target, as_of)` clears the mark only when the change count is still `as_of`. A timestamp can't tell, because two changes can share one.
+  - `start_calendar_sync()` returns null when nothing is pending or another run holds the calendar. The hold lapses after 5 minutes, so a run that died doesn't block the rest.
+  - `mark_sync_failed` returns the owner's one Telegram message after the 5th failure in a row, or at once when access is revoked. `mark_synced` clears the failures and the notice, so a later stuck spell is told again.
+  - `member_state` gives the owner `calendar: {pending, stuck, error}`. `housekeep()` forgets entries that have ended.
+- **Edge Function:**
+  - `calendar.ts` has `calendarEvent`, `planCalendar` and `syncCalendar`.
+  - The plan pairs sent and wanted entries on the same date by the guests they share, best fit first. A sent entry with no guests can also pair with any entry it overlaps on a court, so choosing players for a booking saved without any updates its event rather than replacing it.
+  - Every write uses `sendUpdates=all`. An update reads the event first and keeps each remaining guest's reply. An event deleted by hand is made again, and one already gone counts as withdrawn.
+  - Each change is recorded as soon as Google has it, so a run that fails half-way doesn't create duplicates next time.
+  - Recording, changing players, calling off, and saving or deleting a player all sync after saving. Google trouble never fails the request.
+  - `POST /sync` is the retry, for the owner (with `state`) or the `scan` job (`X-Sync-Secret`).
+- **Scan:** `notifier/sync.py` asks `sync_pending()`, then `POST /sync` only when something is waiting. It runs after the Healthchecks ping and only prints its trouble.
+- **Site:** for the owner, the Bookings tab says "Calendar invites: not sent yet" with Retry now, or a banner once stuck. Saving a player now reloads the bookings too.
+- **Tests:**
+  - 21 SQL tests in `tests/db/test_calendar_invites.py`: the three examples, stretches, guests, exclusions, the marks, the stuck notice and housekeep.
+  - 15 `deno test`s in `calendar_test.ts`: the event, the plan, and two runs against a fake Google.
+  - 4 pytest tests in `tests/test_sync.py`, and 3 site tests.
+- **Runbook:** step 11 in the v1 spec, plus the `SYNC_SECRET` rows in its secrets table.
+- **The hand check, for the owner:** record a test booking with a player whose address is a second account, ideally a non-Google one (iCloud or Outlook). Check the invitation arrives. Add an hour and check it updates in place. Call it off and check it's withdrawn. Then note here how the invitation looks for the non-Google address.

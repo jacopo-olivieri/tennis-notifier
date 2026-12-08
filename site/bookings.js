@@ -88,3 +88,16 @@ export function changeForm(line) {
 export function changeRequest({ ids, players, note }) {
   return { ids, players, note: note.trim() || null };
 }
+
+// What the owner's Bookings tab says about calendar invites, from the state's `calendar`
+// ({pending, stuck, error}): null once everything has gone out, otherwise {stuck, text}.
+// A change Google hasn't had yet is retried at every check; once it's stuck (5 failures,
+// or access revoked) the owner gets a banner saying how to fix it.
+export function calendarNotice(calendar) {
+  if (!calendar?.pending && !calendar?.stuck) return null;
+  if (!calendar.stuck) return { stuck: false, text: "Calendar invites: not sent yet. They're retried automatically." };
+  return {
+    stuck: true,
+    text: `Calendar invites aren't going out (${calendar.error}). If Google access was revoked, run scripts/google.sh reauth on your Mac.`,
+  };
+}
