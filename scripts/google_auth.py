@@ -1,8 +1,8 @@
 """The owner's side of Google access, run on their Mac by scripts/google.sh.
 
 Standard library only. Credentials come in through the environment (GOOGLE_CLIENT_ID,
-GOOGLE_CLIENT_SECRET, GOOGLE_REFRESH_TOKEN, GOOGLE_CALENDAR_ID), never the command line,
-and results go to stdout for the wizard; messages go to stderr.
+GOOGLE_CLIENT_SECRET, GOOGLE_REFRESH_TOKEN, GOOGLE_CALENDAR_ID), never the command line;
+GOOGLE_ACCOUNT, if set, is the account the consent page suggests. Results go to stdout for the wizard; messages go to stderr.
 
   consent               run the consent flow in the browser; prints JSON with the refresh token
   calendar              prints the tennis calendar's id, creating the calendar if needed
@@ -36,9 +36,10 @@ CALENDAR_NAME = "Tennis"
 CALENDAR_API = "https://www.googleapis.com/calendar/v3"
 
 
-def auth_url(client_id, redirect_uri, state, code_challenge):
-    """The consent page, asking for a refresh token (offline, prompt=consent) with PKCE."""
-    query = urllib.parse.urlencode({
+def auth_url(client_id, redirect_uri, state, code_challenge, account=None):
+    """The consent page, asking for a refresh token (offline, prompt=consent) with PKCE.
+    `account` is suggested to Google, for a browser signed in to several accounts."""
+    fields = {
         "client_id": client_id,
         "redirect_uri": redirect_uri,
         "response_type": "code",
@@ -48,8 +49,10 @@ def auth_url(client_id, redirect_uri, state, code_challenge):
         "state": state,
         "code_challenge": code_challenge,
         "code_challenge_method": "S256",
-    })
-    return f"https://accounts.google.com/o/oauth2/v2/auth?{query}"
+    }
+    if account:
+        fields["login_hint"] = account
+    return f"https://accounts.google.com/o/oauth2/v2/auth?{urllib.parse.urlencode(fields)}"
 
 
 def missing_scopes(granted):
@@ -120,7 +123,7 @@ def consent():
 
     server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
     redirect_uri = f"http://127.0.0.1:{server.server_port}/"
-    url = auth_url(client_id, redirect_uri, state, challenge)
+    url = auth_url(client_id, redirect_uri, state, challenge, os.environ.get("GOOGLE_ACCOUNT"))
     print(f"Opening Google's consent page. If no browser opens, visit:\n{url}\n", file=sys.stderr)
     webbrowser.open(url)
     while not received:

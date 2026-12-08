@@ -240,10 +240,18 @@ except Exception:
 ' "$1"
 }
 
+# as_account URL: the Google page opened as GOOGLE_ACCOUNT, not whichever account the
+# browser defaults to when it's signed in to several.
+as_account() {
+  local sep='?'; [[ "$1" == *\?* ]] && sep='&'
+  printf '%s%sauthuser=%s' "$1" "$sep" "${GOOGLE_ACCOUNT//@/%40}"
+}
+
 # google_auth CMD...: scripts/google_auth.py with the Google values in its environment.
 google_auth() {
   GOOGLE_CLIENT_ID="${GOOGLE_CLIENT_ID:-}" GOOGLE_CLIENT_SECRET="${GOOGLE_CLIENT_SECRET:-}" \
     GOOGLE_REFRESH_TOKEN="${GOOGLE_REFRESH_TOKEN:-}" GOOGLE_CALENDAR_ID="${GOOGLE_CALENDAR_ID:-}" \
+    GOOGLE_ACCOUNT="${GOOGLE_ACCOUNT:-}" \
     python3 -I scripts/google_auth.py "$@"
 }
 
@@ -296,6 +304,17 @@ if [[ "$MODE" != check ]]; then
     || { warn "No Google client saved in $ENV_FILE. Run the whole setup: scripts/google.sh"; exit 1; }
 fi
 note "Supabase project $REF."
+if [[ "$MODE" != check ]] && ! keep_existing GOOGLE_ACCOUNT; then
+  say "The Google account that owns your booking sheet and will own the tennis calendar."
+  say "Every Google page opens signed in as it, even if the browser defaults to another."
+  ask GOOGLE_ACCOUNT "Its address:"
+  until [[ "$GOOGLE_ACCOUNT" =~ ^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$ ]]; do
+    warn "That isn't an email address."
+    ask GOOGLE_ACCOUNT "Its address:"
+  done
+  write_env GOOGLE_ACCOUNT "$GOOGLE_ACCOUNT"
+fi
+GOOGLE_ACCOUNT=${GOOGLE_ACCOUNT:-$(_existing GOOGLE_ACCOUNT || true)}
 pause
 
 if [[ "$MODE" == check ]]; then
@@ -314,7 +333,7 @@ if [[ "$MODE" == all ]]; then
   else
     say "One Google Cloud project, owned by you, holds the app that reaches your calendar and sheet."
     say "Use the Google account whose calendar and booking sheet the system should use."
-    open_url "https://console.cloud.google.com/projectcreate"
+    open_url "$(as_account "https://console.cloud.google.com/projectcreate")"
     step "Project name: tennis-notifier. No organisation. Create."
     step "Copy its Project ID (shown under the name; it may have digits added)."
     ask GOOGLE_PROJECT_ID "Paste the Project ID:"
@@ -325,10 +344,10 @@ if [[ "$MODE" == all ]]; then
     write_env GOOGLE_PROJECT_ID "$GOOGLE_PROJECT_ID"
   fi
   say "Turn on the two APIs the system calls (each page has an Enable button):"
-  open_url "https://console.cloud.google.com/apis/library/calendar-json.googleapis.com?project=$GOOGLE_PROJECT_ID"
+  open_url "$(as_account "https://console.cloud.google.com/apis/library/calendar-json.googleapis.com?project=$GOOGLE_PROJECT_ID")"
   step "Google Calendar API → Enable."
   pause "Done? Press Enter for the Sheets API"
-  open_url "https://console.cloud.google.com/apis/library/sheets.googleapis.com?project=$GOOGLE_PROJECT_ID"
+  open_url "$(as_account "https://console.cloud.google.com/apis/library/sheets.googleapis.com?project=$GOOGLE_PROJECT_ID")"
   step "Google Sheets API → Enable."
   pause
 
@@ -336,19 +355,19 @@ if [[ "$MODE" == all ]]; then
   stage "Google Auth Platform: the consent screen, out of Testing"
   say "This is what you'll see when granting access. It must not stay in \"Testing\","
   say "where Google lets the access lapse after 7 days."
-  open_url "https://console.cloud.google.com/auth/overview?project=$GOOGLE_PROJECT_ID"
+  open_url "$(as_account "https://console.cloud.google.com/auth/overview?project=$GOOGLE_PROJECT_ID")"
   step "Get started. App name: Tennis notifier. Support email: your address."
   step "Audience: pick \"Personal\" if it's offered. Otherwise External."
   note "    (Granting access later checks that both scopes came through and that the access doesn't lapse.)"
   step "Contact information: your address. Agree to the policy, then Create."
   pause "Done? Press Enter for the scopes"
-  open_url "https://console.cloud.google.com/auth/scopes?project=$GOOGLE_PROJECT_ID"
+  open_url "$(as_account "https://console.cloud.google.com/auth/scopes?project=$GOOGLE_PROJECT_ID")"
   step "Data access → Add or remove scopes. Paste these two into \"Manually add scopes\", one per line:"
   note "    https://www.googleapis.com/auth/calendar.app.created"
   note "    https://www.googleapis.com/auth/spreadsheets"
   step "Add to table → Update → Save."
   pause "Done? Press Enter to publish"
-  open_url "https://console.cloud.google.com/auth/audience?project=$GOOGLE_PROJECT_ID"
+  open_url "$(as_account "https://console.cloud.google.com/auth/audience?project=$GOOGLE_PROJECT_ID")"
   step "Audience → Publishing status → Publish app → Confirm. It should read \"In production\"."
   note "If there's no Publish button (a Personal project may have none), note what the status reads."
   note "Skip verification: you're the only user. Google will show \"Google hasn't verified this app\""
@@ -364,7 +383,7 @@ if [[ "$MODE" == all ]]; then
     GOOGLE_CLIENT_ID=$(_existing GOOGLE_CLIENT_ID)
     GOOGLE_CLIENT_SECRET=$(_existing GOOGLE_CLIENT_SECRET)
   else
-    open_url "https://console.cloud.google.com/auth/clients/create?project=$GOOGLE_PROJECT_ID"
+    open_url "$(as_account "https://console.cloud.google.com/auth/clients/create?project=$GOOGLE_PROJECT_ID")"
     step "Application type: Desktop app. Name: tennis-notifier. Create."
     step "Copy the Client ID and the Client secret from the dialog."
     ask GOOGLE_CLIENT_ID "Paste the Client ID:"
@@ -399,7 +418,7 @@ fi
 # ── Consent ────────────────────────────────────────────────────────────────
 stage "Grant access"
 say "Your browser opens Google's consent page."
-step "Choose the account you used above."
+step "Choose $GOOGLE_ACCOUNT."
 step "\"Google hasn't verified this app\": Advanced → Go to Tennis notifier."
 step "Tick every box (the tennis calendars and your spreadsheets), then Continue."
 pause "Ready? Press Enter to open it"
@@ -448,10 +467,9 @@ if [[ "$MODE" == all ]]; then
   # ── Calendar invite to yourself ────────────────────────────────────────────────────────
   stage "Does a calendar invite to yourself reach your main calendar?"
   say "Bookings you play in will send a calendar invite to your own address from the tennis calendar."
-  say "This puts a test event there for tomorrow 12:00 with you as its guest."
-  ask OWNER_EMAIL "Your Gmail address (not saved):"
-  if event=$(google_auth calendar-invite-self "$OWNER_EMAIL"); then
-    open_url "https://calendar.google.com/calendar/r/day/$(date -v+1d +%Y/%m/%d)"
+  say "This puts a test event there for tomorrow 12:00 with $GOOGLE_ACCOUNT as its guest."
+  if event=$(google_auth calendar-invite-self "$GOOGLE_ACCOUNT"); then
+    open_url "$(as_account "https://calendar.google.com/calendar/r/day/$(date -v+1d +%Y/%m/%d)")"
     step "In the calendar list on the left, untick \"Tennis\" so only your own calendars show."
     step "Is \"Tennis notifier test: delete me\" still there at 12:00? (Check your inbox for the calendar invite too.)"
     if confirm "Is it on your main calendar?"; then SELF_CALENDAR_INVITE="appears on the main calendar"

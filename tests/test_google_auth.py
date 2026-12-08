@@ -21,6 +21,12 @@ def test_the_consent_url_asks_for_both_scopes_offline_with_pkce():
     }
 
 
+def test_the_consent_url_suggests_the_account_when_given():
+    url = auth_url("client.apps.googleusercontent.com", "http://127.0.0.1:5000/", "st", "chal", "owner@example.com")
+
+    assert parse_qs(urlsplit(url).query)["login_hint"] == ["owner@example.com"]
+
+
 def test_scopes_unticked_on_the_consent_screen_are_missing():
     assert missing_scopes(" ".join(SCOPES)) == []
     assert missing_scopes("https://www.googleapis.com/auth/spreadsheets") == [

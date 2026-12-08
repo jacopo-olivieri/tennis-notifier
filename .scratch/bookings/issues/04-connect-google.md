@@ -60,3 +60,5 @@
     - `.env` keeps the client id and secret, calendar id and sheet id beside the Edge Function's copies, so re-running doesn't mean re-pasting. A desktop client's secret isn't confidential by Google's own account, and `.env` is git-ignored. The refresh token stays out of it.
     - The check needs the `bookings` rows to be a Sheets table, as the ADR's "the owner's existing `bookings` table" reads. For the owner: if it's a plain range today, Convert to table keeps the cells and formulas, but check the cost-split formulas still point at it afterwards.
     - The wizard's helpers (`json_get`, the Supabase login, the secrets upload) repeat `sign_in.sh` and `provision.sh`. Each wizard stands alone by design.
+
+**2026-12-08:** The owner's browser defaults to another Google account, so the console refused the project ("You need additional access"). The wizard now asks once for the Google account (saved in `.env` as `GOOGLE_ACCOUNT`). It opens every console and Calendar page with `authuser=` set to that account, and passes it to the consent page as `login_hint`. The test calendar invite goes to that address too, so the wizard no longer asks for it separately.
