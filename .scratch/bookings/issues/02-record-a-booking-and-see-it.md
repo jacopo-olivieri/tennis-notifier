@@ -47,3 +47,5 @@
     - `bookings_for` merges nothing and gives the owner no emails. The ticket puts merging in the site helper, and the owner gets emails from `GET /players`.
     - Lines merge only when the note and payer also match.
     - The "has started" expression repeats as it does in earlier migrations.
+
+**2026-12-08:** Live. The owner ran the migration in the SQL editor. `api` was redeployed (version 5, `verify_jwt` off): an unsigned `POST /bookings` now gets 401 `signed_out` where it used to get 404. Main was pushed so Pages publishes the record form and the bookings list.
