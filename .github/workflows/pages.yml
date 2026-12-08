@@ -18,16 +18,25 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Upload and deploy are separate jobs: deploy-pages reads the run's artifact list,
+  # which can lag an upload made moments before in the same job ("No artifacts named
+  # github-pages were found", actions/deploy-pages#451).
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
   deploy:
+    needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: site
       - id: deployment
         uses: actions/deploy-pages@v4
