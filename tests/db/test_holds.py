@@ -369,3 +369,65 @@ def test_housekeeping_clears_confirmed_and_dismissed_holds_once_their_hours_are_
     db.at("2026-10-15 16:00")
     db.call("housekeep")
     assert db.one("select count(*) from hold") == 0
+
+
+# --- noticing payment (the scan job) --------------------------------------------
+
+
+def awaiting(db):
+    return db.call("holds_awaiting_payment")
+
+
+def test_the_scan_job_is_given_each_unpaid_hold_with_its_booking_number_and_the_owner(db):
+    o = owner(db)
+    first = held(db, o, [slot(1, THU_15_OCT, 15)], camden_ref="540675")
+    second = held(db, o, [slot(2, THU_15_OCT, 15)], camden_ref="540676")
+
+    assert awaiting(db) == [{"id": first, "camden_ref": "540675", "owner_id": o},
+                            {"id": second, "camden_ref": "540676", "owner_id": o}]
+
+
+def test_no_open_hold_means_nothing_to_ask_about(db):
+    owner(db)
+
+    assert awaiting(db) == []
+
+
+def test_confirmed_dismissed_and_numberless_holds_are_not_asked_about(db):
+    o = owner(db)
+    confirm(db, o, held(db, o, [slot(1, THU_15_OCT, 15)]))
+    dismiss(db, o, held(db, o, [slot(2, THU_15_OCT, 15)]))
+    held(db, o, [slot(3, THU_15_OCT, 15)], camden_ref=None)
+
+    assert awaiting(db) == []
+
+
+def test_a_lapsed_hold_is_asked_about_until_its_hour_is_over(db):
+    o = owner(db)
+    h = held(db, o, [slot(1, THU_15_OCT, 15)])  # lapses at 09:30, but may have been paid in time
+
+    db.at("2026-10-15 15:59")
+    assert [a["id"] for a in awaiting(db)] == [h]
+
+    db.at("2026-10-15 16:00")
+    assert awaiting(db) == []
+
+
+def test_a_hold_the_lookup_reports_paid_is_confirmed_by_the_scan_job_like_ive_paid(db):
+    o = owner(db)
+    h = held(db, o, [slot(1, THU_15_OCT, 15)], amount=Decimal("14.30"))
+    [a] = awaiting(db)
+
+    assert confirm(db, a["owner_id"], a["id"]) == 1
+    assert confirm(db, o, h) == 0  # a later "I've paid" makes nothing
+
+    assert made(db) == [(1, 15, "tap", None, Decimal("14.30"))]
+    assert awaiting(db) == []
+
+
+def test_only_service_role_may_list_holds_awaiting_payment(db):
+    db.conn.execute("create role stranger")
+    db.conn.execute("set local role stranger")
+
+    with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        awaiting(db)

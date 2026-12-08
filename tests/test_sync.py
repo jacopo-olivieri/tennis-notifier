@@ -56,7 +56,7 @@ def test_trouble_reaching_the_edge_function_or_the_database_is_only_printed(monk
     assert capsys.readouterr().out.count("sync retry failed") == 2
 
 
-def test_the_scan_pings_before_it_retries_google(monkeypatch):
+def test_the_scan_pings_then_notices_payment_then_retries_google(monkeypatch):
     order = []
     monkeypatch.setattr(scan, "rpc", lambda fn, **_: False if fn == "release_claim_held" else
                         {"all_complete": True, "messages": [], "failed": []} if fn == "record_scan" else None)
@@ -64,18 +64,20 @@ def test_the_scan_pings_before_it_retries_google(monkeypatch):
     monkeypatch.setattr(scan, "send_heads_up", lambda: [])
     monkeypatch.setattr(scan.time, "sleep", lambda _: None)
     monkeypatch.setattr(scan, "ping", lambda check: order.append("ping"))
+    monkeypatch.setattr(scan, "confirm_paid_holds", lambda: order.append("payments"))
     monkeypatch.setattr(scan, "retry_sync", lambda: order.append("retry"))
 
     scan.main()
 
-    assert order == ["ping", "retry"]
+    assert order == ["ping", "payments", "retry"]
 
 
-def test_a_release_night_still_retries_google(monkeypatch):
+def test_a_release_night_still_notices_payment_and_retries_google(monkeypatch):
     order = []
     monkeypatch.setattr(scan, "rpc", lambda fn, **_: fn == "release_claim_held")
+    monkeypatch.setattr(scan, "confirm_paid_holds", lambda: order.append("payments"))
     monkeypatch.setattr(scan, "retry_sync", lambda: order.append("retry"))
 
     scan.main()
 
-    assert order == ["retry"]
+    assert order == ["payments", "retry"]

@@ -1,4 +1,4 @@
-"""The `scan` job: unless a release holds the night, read all three courts, record them in the snapshot, send the alerts and the 20:00 heads-up, ping Healthchecks, and retry calendar invites that haven't gone out."""
+"""The `scan` job: unless a release holds the night, read all three courts, record them in the snapshot, send the alerts and the 20:00 heads-up, ping Healthchecks, confirm holds the payment provider reports paid, and retry calendar invites and sheet lines that haven't gone out."""
 
 import json
 import os
@@ -6,6 +6,7 @@ import sys
 import time
 
 from notifier.health import ping, should_ping
+from notifier.payments import confirm_paid_holds
 from notifier.scraper import COURTS, REQUEST_GAP, scan_court
 from notifier.supabase import rpc
 from notifier.sync import retry_sync
@@ -15,6 +16,7 @@ from notifier.telegram import send_message
 def main():
     if rpc("release_claim_held"):
         print("release in progress: scan skipped")
+        confirm_paid_holds()
         retry_sync()
         return
     courts = []
@@ -33,7 +35,9 @@ def main():
         ping("scan")
     else:
         print("ping: withheld")
-    # After the ping, which Google's trouble must never withhold.
+    # After the ping, which the payment lookup's or Google's trouble must never withhold;
+    # payments first, so the bookings a paid hold makes reach Google in this same run.
+    confirm_paid_holds()
     retry_sync()
     if result.get("failed"):
         sys.exit("some courts could not be recorded")

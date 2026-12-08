@@ -192,6 +192,7 @@ Pure functions, tested against saved pages: `basketItems(html)`, `continueForm(h
 | `calendar_entries()`, `sheet_lines()` | Edge Function | The desired state described above. |
 | `sync_pending()`, `mark_synced(target, as_of)`, `mark_sync_failed(target, error, revoked)` | `scan` job, Edge Function | The dirty marks and the stuck notice. |
 | `create_hold`, `open_holds`, `confirm_hold`, `dismiss_hold` | Edge Function, `scan` job | The hold's life. |
+| `holds_awaiting_payment()` | `scan` job | The unconfirmed, undismissed holds with a booking number and an hour not yet over, with the owner's id, for the payment status lookup. |
 | `housekeep()` | as v1 | Also deletes bookings 30 days after their hour, their calendar and sheet bookkeeping, and finished holds. |
 
 Anyone but the owner calling an owner-only function gets SQLSTATE 42501, as in v1.
