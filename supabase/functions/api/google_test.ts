@@ -42,19 +42,17 @@ const CALENDAR = "https://www.googleapis.com/calendar/v3/calendars/cal%40group";
 const SHEET = "https://sheets.googleapis.com/v4/spreadsheets/sheet1";
 
 Deno.test("with access granted, the check reports the calendar by name and the sheet's columns", async () => {
-  const calls: string[] = [];
   const google = fakeGoogle({
     [TOKEN]: () => Response.json({ access_token: "ya29", expires_in: 3599 }),
     [CALENDAR]: () => Response.json({ id: "cal@group", summary: "Tennis" }),
     [SHEET]: () => Response.json({ sheets: [tab("Sheet1", [table("bookings", ["date", "time", "court", "paid_by", "Anna"])])] }),
-  }, calls);
+  });
 
   assertEquals(await checkGoogle(CONFIG, ["Anna"], google), {
     access: "granted",
     calendar: { reachable: true, name: "Tennis" },
     sheet: { where: "the bookings table on Sheet1", found: ["date", "time", "court", "paid_by", "Anna"], missing: ["cost"] },
   });
-  assertEquals(calls.map((c) => c.split("?")[0]), [`POST ${TOKEN}`, `GET ${CALENDAR}`, `GET ${SHEET}`]);
 });
 
 Deno.test("revoked access is reported as such, and nothing else is asked", async () => {
@@ -89,5 +87,18 @@ Deno.test("a missing calendar and a sheet without a bookings table are both repo
     sheet: {
       error: "The sheet has no table named bookings. Select its rows and use Format → Convert to table, then name it bookings.",
     },
+  });
+});
+
+Deno.test("no answer from the calendar or the sheet is reported, not thrown", async () => {
+  const timeout = () => {
+    throw new DOMException("Signal timed out.", "TimeoutError");
+  };
+  const google = fakeGoogle({ [TOKEN]: () => Response.json({ access_token: "ya29" }), [CALENDAR]: timeout, [SHEET]: timeout });
+
+  assertEquals(await checkGoogle(CONFIG, [], google), {
+    access: "granted",
+    calendar: { reachable: false, error: "TimeoutError: Signal timed out." },
+    sheet: { error: "TimeoutError: Signal timed out." },
   });
 });

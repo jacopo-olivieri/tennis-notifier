@@ -187,10 +187,10 @@ finish() {
 # Ticket 04: connect Google. Walks the owner through a Google Cloud project and its
 # desktop OAuth client, runs the consent flow (scripts/google_auth.py), creates the
 # tennis calendar, sets the Google secrets on the `api` Edge Function and redeploys it,
-# then runs the owner-only check and the self-invite test.
+# then runs the owner-only check and the test of a calendar invite to the owner.
 #
 #   scripts/google.sh           the whole setup
-#   scripts/google.sh reauth    after Google revokes access: consent again, new secret, check
+#   scripts/google.sh reauth    after Google revokes access: consent again, new secret, redeploy, check
 #   scripts/google.sh check     the owner-only check alone
 #
 # The refresh token goes only to the Edge Function's secrets. The client id and secret,
@@ -258,10 +258,10 @@ supabase_login() {
 # set_function_secrets NAME=VALUE...: sets the api function's secrets from a temp file,
 # so no value appears in the process list.
 set_function_secrets() {
-  local file; file=$(mktemp)
-  printf '%s\n' "$@" > "$file"
-  npx -y supabase secrets set --project-ref "$REF" --env-file "$file" >/dev/null
-  rm -f "$file"
+  SECRETS_FILE=$(mktemp); trap 'rm -f "$SECRETS_FILE"' EXIT
+  printf '%s\n' "$@" > "$SECRETS_FILE"
+  npx -y supabase secrets set --project-ref "$REF" --env-file "$SECRETS_FILE" >/dev/null
+  rm -f "$SECRETS_FILE"
   printf '  %s✓ set%s Edge Function secret(s): %s\n' "$GREEN" "$RESET" "$(printf '%s ' "${@%%=*}")"
 }
 
@@ -339,6 +339,7 @@ if [[ "$MODE" == all ]]; then
   open_url "https://console.cloud.google.com/auth/overview?project=$GOOGLE_PROJECT_ID"
   step "Get started. App name: Tennis notifier. Support email: your address."
   step "Audience: pick \"Personal\" if it's offered. Otherwise External."
+  note "    (Granting access later checks that both scopes came through and that the access doesn't lapse.)"
   step "Contact information: your address. Agree to the policy, then Create."
   pause "Done? Press Enter for the scopes"
   open_url "https://console.cloud.google.com/auth/scopes?project=$GOOGLE_PROJECT_ID"
@@ -349,6 +350,7 @@ if [[ "$MODE" == all ]]; then
   pause "Done? Press Enter to publish"
   open_url "https://console.cloud.google.com/auth/audience?project=$GOOGLE_PROJECT_ID"
   step "Audience → Publishing status → Publish app → Confirm. It should read \"In production\"."
+  note "If there's no Publish button (a Personal project may have none), note what the status reads."
   note "Skip verification: you're the only user. Google will show \"Google hasn't verified this app\""
   note "on the consent page; that's expected."
   note "If publishing asks for a home page or privacy policy, use $SITE for both (Branding page)."
@@ -426,11 +428,11 @@ supabase_login
 if [[ "$MODE" == all ]]; then
   set_function_secrets "GOOGLE_CLIENT_ID=$GOOGLE_CLIENT_ID" "GOOGLE_CLIENT_SECRET=$GOOGLE_CLIENT_SECRET" \
     "GOOGLE_REFRESH_TOKEN=$GOOGLE_REFRESH_TOKEN" "GOOGLE_CALENDAR_ID=$GOOGLE_CALENDAR_ID" "GOOGLE_SHEET_ID=$GOOGLE_SHEET_ID"
-  npx -y supabase functions deploy api --project-ref "$REF" --no-verify-jwt
 else
-  # Secrets reach a running function without a redeploy.
   set_function_secrets "GOOGLE_REFRESH_TOKEN=$GOOGLE_REFRESH_TOKEN" "GOOGLE_CALENDAR_ID=$GOOGLE_CALENDAR_ID"
 fi
+# Redeploying restarts the function, so no warm instance keeps an old token.
+npx -y supabase functions deploy api --project-ref "$REF" --no-verify-jwt
 note "The refresh token is held only by the Edge Function, not in $ENV_FILE."
 pause
 
@@ -443,20 +445,20 @@ done
 pause
 
 if [[ "$MODE" == all ]]; then
-  # ── Self-invite ────────────────────────────────────────────────────────
-  stage "Does an invite to yourself reach your main calendar?"
-  say "Bookings you play in will invite your own address from the tennis calendar."
-  say "This puts a test event there for tomorrow 12:00 and invites you."
+  # ── Calendar invite to yourself ────────────────────────────────────────────────────────
+  stage "Does a calendar invite to yourself reach your main calendar?"
+  say "Bookings you play in will send a calendar invite to your own address from the tennis calendar."
+  say "This puts a test event there for tomorrow 12:00 with you as its guest."
   ask OWNER_EMAIL "Your Gmail address (not saved):"
-  if event=$(google_auth invite-self "$OWNER_EMAIL"); then
+  if event=$(google_auth calendar-invite-self "$OWNER_EMAIL"); then
     open_url "https://calendar.google.com/calendar/r/day/$(date -v+1d +%Y/%m/%d)"
     step "In the calendar list on the left, untick \"Tennis\" so only your own calendars show."
-    step "Is \"Tennis notifier test: delete me\" still there at 12:00? (Check your inbox for the invite too.)"
-    if confirm "Is it on your main calendar?"; then SELF_INVITE="appears on the main calendar"
-    else SELF_INVITE="does not appear on the main calendar"; fi
+    step "Is \"Tennis notifier test: delete me\" still there at 12:00? (Check your inbox for the calendar invite too.)"
+    if confirm "Is it on your main calendar?"; then SELF_CALENDAR_INVITE="appears on the main calendar"
+    else SELF_CALENDAR_INVITE="does not appear on the main calendar"; fi
     google_auth delete-event "$event" && note "Deleted the test event."
   else
-    SELF_INVITE="not tested (the test event couldn't be made)"
+    SELF_CALENDAR_INVITE="not tested (the test event couldn't be made)"
   fi
   pause
 fi
@@ -466,7 +468,7 @@ finish
 if [[ "$MODE" == all ]]; then
   say "For the ticket (nothing secret):"
   note "  Project: ${GOOGLE_PROJECT_TYPE:-?}; access lapses: ${lifetime:-never}"
-  note "  An event on the tennis calendar inviting your own address ${SELF_INVITE:-was not tested}."
+  note "  A calendar invite to your own address from the tennis calendar ${SELF_CALENDAR_INVITE:-was not tested}."
 fi
 note "Re-run the check any time with: scripts/google.sh check"
 note "If Google revokes access, run: scripts/google.sh reauth"

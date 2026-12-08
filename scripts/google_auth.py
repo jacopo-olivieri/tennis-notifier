@@ -6,7 +6,7 @@ and results go to stdout for the wizard; messages go to stderr.
 
   consent               run the consent flow in the browser; prints JSON with the refresh token
   calendar              prints the tennis calendar's id, creating the calendar if needed
-  invite-self EMAIL     puts a test event inviting EMAIL on the tennis calendar; prints its id
+  calendar-invite-self EMAIL  puts a test event on the tennis calendar with EMAIL as guest; prints its id
   delete-event ID       deletes that test event
   report                describes the owner-only check's JSON (GET /google) read from stdin
 """
@@ -183,8 +183,8 @@ def calendar():
     print(made["id"])
 
 
-def invite_self(email):
-    """A test event tomorrow 12:00-13:00 London, inviting `email` the way bookings will."""
+def calendar_invite_self(email):
+    """A test event tomorrow 12:00-13:00 London with `email` as guest, sent the way bookings' calendar invites will be."""
     day = (date.today() + timedelta(days=1)).isoformat()
     event = {
         "summary": "Tennis notifier test: delete me",
@@ -207,7 +207,7 @@ def delete_event(event_id):
 
 
 def describe_check(report):
-    """The lines describing GET /google's report, and whether everything is in place."""
+    """The lines describing GET /google's report (GoogleCheck in google.ts), and whether everything is in place."""
     if not isinstance(report, dict):
         return ["✗ The check gave no report. Is the api function deployed?"], False
     if "access" not in report:
@@ -218,11 +218,11 @@ def describe_check(report):
             lines.append("  Run: scripts/google.sh reauth")
         return lines, False
     lines, ok = [], True
-    calendar_ = report["calendar"]
-    if calendar_["reachable"]:
-        lines.append(f"✓ The tennis calendar answers: {calendar_['name']}")
+    calendar_check = report["calendar"]
+    if calendar_check["reachable"]:
+        lines.append(f"✓ The tennis calendar answers: {calendar_check['name']}")
     else:
-        lines.append(f"✗ The tennis calendar does not answer: {calendar_['error']}")
+        lines.append(f"✗ The tennis calendar does not answer: {calendar_check['error']}")
         ok = False
     sheet = report["sheet"]
     if "error" in sheet:
@@ -248,7 +248,7 @@ def report():
 
 
 def main(argv):
-    commands = {"consent": consent, "calendar": calendar, "invite-self": invite_self, "delete-event": delete_event,
+    commands = {"consent": consent, "calendar": calendar, "calendar-invite-self": calendar_invite_self, "delete-event": delete_event,
                 "report": report}
     if not argv or argv[0] not in commands:
         sys.exit(__doc__)

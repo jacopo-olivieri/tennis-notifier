@@ -48,8 +48,12 @@ export type GoogleConfig = {
   sheetId: string;
 };
 
+// Why there's no access token: "revoked" when only re-authorising can fix it.
+type NoAccess = { access: "revoked" | "failed"; error: string };
+
+// GET /google's report. scripts/google_auth.py (describe_check) reads this shape too.
 export type GoogleCheck =
-  | { access: "revoked" | "failed"; error: string }
+  | NoAccess
   | {
     access: "granted";
     calendar: { reachable: true; name: string } | { reachable: false; error: string };
@@ -76,14 +80,15 @@ export async function checkGoogle(
       res.ok
         ? { reachable: true as const, name: (await res.json()).summary as string }
         : { reachable: false as const, error: await googleError(res) }
-    );
+    )
+    .catch((e) => ({ reachable: false as const, error: noAnswer(e) }));
   const fields = "sheets(properties(title),tables(name,columnProperties(columnIndex,columnName)))";
   const sheet = await get(
     `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(config.sheetId)}?fields=${encodeURIComponent(fields)}`,
   ).then(async (res) => {
     if (!res.ok) return { error: await googleError(res) };
     return bookingsColumns(await res.json(), playerNames) ?? { error: NO_TABLE };
-  });
+  }).catch((e) => ({ error: noAnswer(e) }));
   return { access: "granted", calendar, sheet };
 }
 
@@ -93,7 +98,7 @@ export async function checkGoogle(
 export async function accessToken(
   config: GoogleConfig,
   fetchFn: typeof fetch = fetch,
-): Promise<{ token: string } | { access: "revoked" | "failed"; error: string }> {
+): Promise<{ token: string } | NoAccess> {
   let res: Response;
   try {
     res = await fetchFn("https://oauth2.googleapis.com/token", {
@@ -107,12 +112,17 @@ export async function accessToken(
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
   } catch (e) {
-    return { access: "failed", error: `${(e as Error).name}: ${(e as Error).message}` };
+    return { access: "failed", error: noAnswer(e) };
   }
   const body = await res.json().catch(() => null);
   if (res.ok && typeof body?.access_token === "string") return { token: body.access_token };
   const error = [body?.error, body?.error_description].filter(Boolean).join(": ") || `HTTP ${res.status}`;
   return { access: body?.error === "invalid_grant" ? "revoked" : "failed", error };
+}
+
+// A request that got no response: a timeout or a network error.
+function noAnswer(e: unknown): string {
+  return `${(e as Error).name}: ${(e as Error).message}`;
 }
 
 // Google's own words for a refusal, e.g. "404 Not Found", or the status alone.

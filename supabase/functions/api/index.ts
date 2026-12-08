@@ -10,14 +10,17 @@ import { verifyTelegramLogin } from "./telegram_login.ts";
 
 const BOT_TOKEN = Deno.env.get("TELEGRAM_BOT_TOKEN")!;
 const SESSION_SECRET = Deno.env.get("SESSION_SECRET")!;
-// Set by scripts/google.sh; until then GET /google says to run it.
-const GOOGLE = {
-  clientId: Deno.env.get("GOOGLE_CLIENT_ID") ?? "",
-  clientSecret: Deno.env.get("GOOGLE_CLIENT_SECRET") ?? "",
-  refreshToken: Deno.env.get("GOOGLE_REFRESH_TOKEN") ?? "",
-  calendarId: Deno.env.get("GOOGLE_CALENDAR_ID") ?? "",
-  sheetId: Deno.env.get("GOOGLE_SHEET_ID") ?? "",
-} satisfies GoogleConfig;
+// Set by scripts/google.sh; until then GET /google says to run it. Read on each use, so a
+// re-authorised refresh token is picked up.
+function googleConfig(): GoogleConfig {
+  return {
+    clientId: Deno.env.get("GOOGLE_CLIENT_ID") ?? "",
+    clientSecret: Deno.env.get("GOOGLE_CLIENT_SECRET") ?? "",
+    refreshToken: Deno.env.get("GOOGLE_REFRESH_TOKEN") ?? "",
+    calendarId: Deno.env.get("GOOGLE_CALENDAR_ID") ?? "",
+    sheetId: Deno.env.get("GOOGLE_SHEET_ID") ?? "",
+  };
+}
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
   auth: { persistSession: false },
 });
@@ -180,10 +183,11 @@ async function callOff(req: Request, ownerId: number): Promise<unknown> {
 // names are the player columns the sheet should have.
 async function googleCheck(ownerId: number): Promise<unknown> {
   const players = await rpc("list_players", { owner_id: ownerId }) as { name: string }[];
-  if (Object.values(GOOGLE).some((v) => !v)) {
+  const config = googleConfig();
+  if (Object.values(config).some((v) => !v)) {
     return { access: "failed", error: "Google isn't set up yet: run scripts/google.sh." };
   }
-  return checkGoogle(GOOGLE, players.map((p) => p.name));
+  return checkGoogle(config, players.map((p) => p.name));
 }
 
 function ownerRoute(req: Request, route: string): Promise<Response> | null {

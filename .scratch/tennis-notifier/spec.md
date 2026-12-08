@@ -297,7 +297,7 @@ Nothing about members is stored in the repo.
    - A desktop OAuth client. The consent flow runs in the browser (`scripts/google_auth.py`); the script refuses a grant with a box left unticked, and warns if Google says the access will lapse.
    - The script creates the "Tennis" calendar, sets the Google secrets on the `api` function and redeploys it.
    - It ends with the owner-only check (`GET /google`): the calendar answers, and which of the sheet's `bookings` table columns (`date`, `time`, `court`, `paid_by`, `cost` and one per player's first name) are there. Run it alone with `scripts/google.sh check`.
-10. **Re-authorising Google:** if the owner revokes the app's access (Google Account → Security → Third-party connections), changes the scopes, or leaves the access unused for 6 months, Google refuses the refresh token and calendar invites and sheet lines stop; bookings still save. Run `scripts/google.sh reauth`: it runs the consent flow again, replaces the `GOOGLE_REFRESH_TOKEN` secret (no redeploy needed) and runs the check. Don't re-run consent in a loop: Google drops the oldest tokens beyond its limit per account and client.
+10. **Re-authorising Google:** if the owner revokes the app's access (Google Account → Security → Third-party connections), changes the scopes, or leaves the access unused for 6 months, Google refuses the refresh token and calendar invites and sheet lines stop; bookings still save. Run `scripts/google.sh reauth`: it runs the consent flow again, replaces the `GOOGLE_REFRESH_TOKEN` secret, redeploys `api` so no running instance keeps the old token, and runs the check. Don't re-run consent in a loop: Google drops the oldest tokens beyond its limit per account and client.
 
 ## Testing Decisions
 

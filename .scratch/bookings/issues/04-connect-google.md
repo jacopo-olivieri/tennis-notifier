@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** resolved
+**Status:** ready-for-human
 
 - [x] A setup script takes the owner through creating the Google project and client, runs the consent flow, creates the tennis calendar and stores every Google secret for the Edge Function
 - [ ] The project is not left in "Testing" status; the ticket records which project type was used and that its access does not lapse after 7 days
@@ -18,17 +18,17 @@
 
 **2026-12-08:** Implemented. Still to do by the owner, in a terminal window:
 1. Run `scripts/google.sh`. It walks through Google's console, the consent page and the self-invite test, sets the secrets and redeploys `api`.
-2. Paste back the two lines it prints at the end ("For the ticket"). They close the two open boxes above: the project type, and whether the self-invite reached the main calendar.
+2. Paste back the two lines it prints at the end ("For the ticket"). They close the two open boxes above: the project type, and whether a calendar invite to the owner reached their main calendar. Then this ticket is resolved.
 
 - **`scripts/google.sh`** (a `/wizard`, 9 stages):
   - Covers the Google Cloud project, the Calendar and Sheets APIs, the consent screen published "In production", a desktop client and the sheet's address.
-  - Then grant access, set the Edge Function secrets and redeploy, the owner-only check, and the self-invite test.
-  - `scripts/google.sh reauth` runs only consent, the new refresh token secret and the check. `scripts/google.sh check` runs only the check.
+  - Then grant access, set the Edge Function secrets and redeploy, the owner-only check, and the test of a calendar invite to the owner.
+  - `scripts/google.sh reauth` runs only consent, the new refresh token secret, a redeploy and the check. `scripts/google.sh check` runs only the check.
 - **`scripts/google_auth.py`** (standard library only, so nothing to install):
   - The loopback consent flow with PKCE, asking for offline access.
   - It refuses a grant with a box left unticked (Google's consent page allows that). It reports `refresh_token_expires_in`, which the wizard turns into a warning if the project is still in Testing.
   - It creates the "Tennis" calendar in Europe/London, or reuses the saved one if it still answers. Only app-created calendars are reachable, so the saved id is the only way back to it.
-  - It also makes and deletes the self-invite test event (sent with `sendUpdates=all`, as bookings will be).
+  - It also makes and deletes the test event with the owner as guest (sent with `sendUpdates=all`, as bookings' calendar invites will be).
   - Credentials reach it through the environment, never the command line.
 - **Scopes:**
   - `calendar.app.created` lets the app create the tennis calendar and manage events on it. It can't see the owner's main calendar.
@@ -48,3 +48,15 @@
   - Nothing goes to the database or the repo.
 - **Runbook:** the v1 spec gains step 9 (Google) and step 10 (re-authorising), and its secrets table gains the Google rows.
 - **Tests:** 5 `deno test`s in `google_test.ts` (columns, granted, revoked, other failures, missing calendar and table) and 7 pytest tests in `tests/test_google_auth.py` (consent URL, unticked scopes, sheet id, the check's description). The live Google calls aren't automated, as the spec decided.
+- **From the review:**
+  - Fixed:
+    - "Invite" on its own means an invite link (GLOSSARY). The test is now `calendar-invite-self`, and the wizard's wording follows.
+    - The temp file holding secrets for `supabase secrets set` is removed even when that command fails.
+    - A calendar or sheet request that times out is now reported in the check, not a 500.
+    - The Edge Function reads the Google secrets on each request. `reauth` also redeploys, so a running instance can't keep the revoked token.
+    - The wizard says what to note when a Personal project has no Publish button. Consent still verifies both scopes and that access doesn't lapse.
+    - Smaller: one `NoAccess` type, `GoogleCheck` names its Python reader, and the check's test no longer asserts the order of requests.
+  - Left as is:
+    - `.env` keeps the client id and secret, calendar id and sheet id beside the Edge Function's copies, so re-running doesn't mean re-pasting. A desktop client's secret isn't confidential by Google's own account, and `.env` is git-ignored. The refresh token stays out of it.
+    - The check needs the `bookings` rows to be a Sheets table, as the ADR's "the owner's existing `bookings` table" reads. For the owner: if it's a plain range today, Convert to table keeps the cells and formulas, but check the cost-split formulas still point at it afterwards.
+    - The wizard's helpers (`json_get`, the Supabase login, the secrets upload) repeat `sign_in.sh` and `provision.sh`. Each wizard stands alone by design.
