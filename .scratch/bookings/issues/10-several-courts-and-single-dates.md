@@ -22,7 +22,7 @@
 - **Site helpers** (`bookings.js`):
   - `holdRequest(hour, courts)` turns the ticked courts into one slot each, in court order, or `{error}` when nothing is ticked.
   - `goneWarning(asked, missing)` names the courts that had gone and the ones held.
-  - `bookableCourts` is the free-minus-booked-or-held filter that `freeToBook` already used, now shared with Single dates.
+  - `untakenCourts` is the free-minus-booked-or-held filter that `freeToBook` already used, now shared with Single dates.
 - **Site** (`app.js`):
   - Each free hour has a tick per court and one Book button ("Book 2 courts" when several are ticked).
   - When only one court is bookable it starts ticked, so a single court is still one press.
@@ -30,4 +30,12 @@
   - If a court had gone, the page doesn't go to payment. It opens the Bookings tab with a "Before you pay" banner naming the missing court, with the payment link. Otherwise it goes to the payment page as before.
   - Checked in the browser against a stub API. Two ticked courts sent one request; a missing court showed the banner and the page didn't go to payment. Members saw the plain links.
 - **Choice made while building:** the run still opens each court's own page before its booking link, as ticket 08 built it. Each court has its own page and event id.
+- **After review:**
+  - The tick rule moved into `bookings.js` as `tickedCourts` and `tickCourt`, with tests.
+  - `bookableCourts` became `untakenCourts`, because the glossary uses "bookable" for the booking window.
+  - The "Before you pay" banner now clears after "I've paid" or Dismiss succeeds, and on log-out, along with any ticks.
+- **Left as they are:**
+  - With several free courts, booking one now takes a tick and then Book; before, it was a single "Book Court N" press. A lone free court still starts ticked.
+  - Single dates rely on the server to refuse an hour that has started, as the free card's list does not.
+  - The Telegram message for a part-held basket already named the court that didn't make it (ticket 08).
 - **Still to do:** deploy the site. No migration or `api` change is needed.

@@ -1,7 +1,7 @@
 import { assertEquals } from "jsr:@std/assert@1";
 import {
-  bookableCourts, bookingLines, bookingRequest, calendarNotice, changeForm, changeRequest, freeToBook, freeWarning, goneWarning, holdLines, holdRequest, lineIds, paidNote,
-  playerForm, sheetNotices,
+  bookingLines, bookingRequest, calendarNotice, changeForm, changeRequest, freeToBook, freeWarning, goneWarning, holdLines, holdRequest, lineIds, paidNote,
+  playerForm, sheetNotices, tickCourt, tickedCourts, untakenCourts,
 } from "./bookings.js";
 
 Deno.test("a player form becomes a trimmed name and address", () => {
@@ -247,8 +247,25 @@ Deno.test("under an hour on Single dates, the owner can tick the free courts the
   const bookings = [{ court: 1, ...thu15 }, { court: 3, date: "2026-10-22", hour: 15 }];
   const holds = [{ expired: false, slots: [{ court: 2, ...thu15 }] }, { expired: true, slots: [{ court: 3, ...thu15 }] }];
 
-  assertEquals(bookableCourts(thu15, [1, 2, 3], bookings, holds), [3]);
-  assertEquals(bookableCourts(thu15, [2, 3], [], []), [2, 3]);
+  assertEquals(untakenCourts(thu15, [1, 2, 3], bookings, holds), [3]);
+  assertEquals(untakenCourts(thu15, [2, 3], [], []), [2, 3]);
+});
+
+Deno.test("nothing starts ticked, unless one court is free, which starts ticked so booking it is one press", () => {
+  assertEquals(tickedCourts(undefined, [1, 2]), []);
+  assertEquals(tickedCourts(undefined, [2]), [2]);
+  assertEquals(tickedCourts([], [2]), []);
+});
+
+Deno.test("a tick on a court that has since been booked or held no longer counts", () => {
+  assertEquals(tickedCourts([1, 3], [2, 3]), [3]);
+});
+
+Deno.test("ticking a court adds it and ticking it again takes it off", () => {
+  assertEquals(tickCourt(undefined, [1, 2, 3], 2), [2]);
+  assertEquals(tickCourt([2], [1, 2, 3], 3), [2, 3]);
+  assertEquals(tickCourt([2, 3], [1, 2, 3], 2), [3]);
+  assertEquals(tickCourt(undefined, [2], 2), []); // the lone court started ticked
 });
 
 Deno.test("a Book press with one court ticked asks for it and says the wait is normal", () => {

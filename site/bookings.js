@@ -48,6 +48,9 @@ export function bookingLines(bookings) {
     });
 }
 
+// "A", "A and B", "A, B and C".
+const joined = parts => parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0];
+
 const slotText = s => `Court ${s.court} at ${hh(s.hour)} on ${dayLabel(s.date)}`;
 
 // A form's date, hours and courts as {slots}: one per court and hour, in time then court
@@ -74,9 +77,7 @@ export function bookingRequest({ players, paid_by, note, ...when }, now) {
 // What the owner is told when POST /bookings saved slots the latest check shows free.
 export function freeWarning(warnings) {
   if (!warnings.length) return "";
-  const listed = warnings.map(slotText);
-  const all = listed.length > 1 ? `${listed.slice(0, -1).join(", ")} and ${listed.at(-1)}` : listed[0];
-  return `Saved, but the latest check shows ${all} as free. Check you have the right court and date.`;
+  return `Saved, but the latest check shows ${joined(warnings.map(slotText))} as free. Check you have the right court and date.`;
 }
 
 // A line's booking ids, which also name the line on the page.
@@ -138,7 +139,7 @@ const sameSlot = (a, b) => a.court === b.court && a.date === b.date && a.hour ==
 
 // Of the free `courts` at one {date, hour}, those the owner can Book: not booked by the
 // group, nor in a hold whose payment link hasn't lapsed.
-export function bookableCourts({ date, hour }, courts, bookings, holds) {
+export function untakenCourts({ date, hour }, courts, bookings, holds) {
   const taken = [...bookings, ...holds.filter(h => !h.expired).flatMap(h => h.slots)];
   return courts.filter(court => !taken.some(t => sameSlot(t, { court, date, hour })));
 }
@@ -154,10 +155,23 @@ export function freeToBook(availability, watches, bookings, holds, now) {
     .filter(a => (a.date > now.date || (a.date === now.date && a.hour > now.hour)) && watched(a))
     .map(a => ({
       date: a.date, hour: a.hour, label: `${dayLabel(a.date)} ${hh(a.hour)}`,
-      courts: bookableCourts(a, a.free_courts, bookings, holds),
+      courts: untakenCourts(a, a.free_courts, bookings, holds),
     }))
     .filter(f => f.courts.length)
     .sort((a, b) => a.date.localeCompare(b.date) || a.hour - b.hour);
+}
+
+// The courts ticked at one free hour, among the `courts` the owner can Book there now.
+// `ticks` is what the owner ticked, undefined until they tick anything: then nothing is
+// ticked, except a lone court, which starts ticked so that booking it is one press.
+export function tickedCourts(ticks, courts) {
+  return (ticks ?? (courts.length === 1 ? courts : [])).filter(c => courts.includes(c));
+}
+
+// The ticks after the owner ticks or unticks `court`, as tickedCourts takes them.
+export function tickCourt(ticks, courts, court) {
+  const now = tickedCourts(ticks, courts);
+  return now.includes(court) ? now.filter(c => c !== court) : [...now, court];
 }
 
 const courtsText = courts => courts.length > 1 ? `Courts ${courts.join(" & ")}` : `Court ${courts[0]}`;
@@ -180,10 +194,8 @@ export function holdRequest({ date, hour }, courts) {
 export function goneWarning(asked, missing) {
   if (!missing.length) return "";
   const held = asked.filter(a => !missing.some(m => sameSlot(a, m))).map(s => s.court);
-  const gone = missing.map(slotText);
-  const all = gone.length > 1 ? `${gone.slice(0, -1).join(", ")} and ${gone.at(-1)}` : gone[0];
   const one = held.length === 1;
-  return `${all} had already gone. ${courtsText(held)} ${one ? "is" : "are"} held: pay for ${one ? "it" : "them"} if ${one ? "it's" : "they're"} still worth having.`;
+  return `${joined(missing.map(slotText))} had already gone. ${courtsText(held)} ${one ? "is" : "are"} held: pay for ${one ? "it" : "them"} if ${one ? "it's" : "they're"} still worth having.`;
 }
 
 // What the page says after "I've paid": `made` is how many bookings confirm_hold made,
