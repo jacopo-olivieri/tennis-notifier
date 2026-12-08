@@ -1,4 +1,4 @@
--- Noticing payment: while a hold is open, each scan run asks the payment provider's status
+-- Noticing payment: while a hold awaits payment, each scan run asks the payment provider's status
 -- lookup about its booking number (notifier/payments.py), and calls confirm_hold as the
 -- owner for one reported paid, just as "I've paid" does. The button stays as the fallback.
 

@@ -41,7 +41,7 @@ class Reply:
         return self.body
 
 
-def answering(monkeypatch, answers):
+def fake_lookup(monkeypatch, answers):
     """Fake the status lookup: answers maps a booking number to (status, body) or an exception."""
     asked = []
 
@@ -61,7 +61,7 @@ def answering(monkeypatch, answers):
     return asked
 
 
-def database(monkeypatch, awaiting):
+def fake_rpc(monkeypatch, awaiting):
     """Fake the SQL functions: holds_awaiting_payment gives `awaiting`; confirm_hold calls are kept."""
     confirmed = []
 
@@ -76,9 +76,9 @@ def database(monkeypatch, awaiting):
     return confirmed
 
 
-def test_no_open_hold_asks_the_payment_provider_nothing(monkeypatch):
-    asked = answering(monkeypatch, {})
-    database(monkeypatch, [])
+def test_no_hold_awaiting_payment_asks_the_payment_provider_nothing(monkeypatch):
+    asked = fake_lookup(monkeypatch, {})
+    fake_rpc(monkeypatch, [])
 
     payments.confirm_paid_holds()
 
@@ -86,8 +86,8 @@ def test_no_open_hold_asks_the_payment_provider_nothing(monkeypatch):
 
 
 def test_a_hold_reported_paid_is_confirmed_as_the_owner_and_an_unpaid_one_is_left(monkeypatch):
-    asked = answering(monkeypatch, {"540675": (200, COMPLETED), "540676": (404, b'{"message":"payment-not-found"}')})
-    confirmed = database(monkeypatch, [{"id": 7, "camden_ref": "540675", "owner_id": 1},
+    asked = fake_lookup(monkeypatch, {"540675": (200, COMPLETED), "540676": (404, b'{"message":"payment-not-found"}')})
+    confirmed = fake_rpc(monkeypatch, [{"id": 7, "camden_ref": "540675", "owner_id": 1},
                                        {"id": 8, "camden_ref": "540676", "owner_id": 1}])
 
     payments.confirm_paid_holds()
@@ -100,8 +100,8 @@ def test_a_hold_reported_paid_is_confirmed_as_the_owner_and_an_unpaid_one_is_lef
 
 
 def test_a_lookup_that_fails_changes_nothing_and_the_next_hold_is_still_asked_about(monkeypatch, capsys):
-    answering(monkeypatch, {"1": urllib.error.URLError("timed out"), "2": (500, b"oops"), "3": (200, COMPLETED)})
-    confirmed = database(monkeypatch, [{"id": n, "camden_ref": str(n), "owner_id": 1} for n in (1, 2, 3)])
+    fake_lookup(monkeypatch, {"1": urllib.error.URLError("timed out"), "2": (500, b"oops"), "3": (200, COMPLETED)})
+    confirmed = fake_rpc(monkeypatch, [{"id": n, "camden_ref": str(n), "owner_id": 1} for n in (1, 2, 3)])
 
     payments.confirm_paid_holds()
 
@@ -110,7 +110,7 @@ def test_a_lookup_that_fails_changes_nothing_and_the_next_hold_is_still_asked_ab
 
 
 def test_trouble_with_the_database_is_only_printed(monkeypatch, capsys):
-    answering(monkeypatch, {"1": (200, COMPLETED)})
+    fake_lookup(monkeypatch, {"1": (200, COMPLETED)})
 
     def refuse(fn, **_):
         if fn == "holds_awaiting_payment":
@@ -120,7 +120,10 @@ def test_trouble_with_the_database_is_only_printed(monkeypatch, capsys):
     monkeypatch.setattr(payments, "rpc", refuse)
     payments.confirm_paid_holds()
 
-    monkeypatch.setattr(payments, "rpc", lambda fn, **_: (_ for _ in ()).throw(OSError("down")))
+    def down(fn, **_):
+        raise OSError("down")
+
+    monkeypatch.setattr(payments, "rpc", down)
     payments.confirm_paid_holds()
 
     assert capsys.readouterr().out.count("failed") == 2
