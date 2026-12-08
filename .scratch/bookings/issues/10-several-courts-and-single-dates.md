@@ -4,7 +4,7 @@
 
 **Blocked by:** 08
 
-**Status:** built; not deployed
+**Status:** deployed; the live run waits on the first real booking (ticket 11)
 
 - [x] The owner can tick several free courts at one hour and press a single Book button; one court still works as before
 - [x] The run adds each ticked court to the same basket, about 2 seconds apart, and proceeds to one payment for the total
@@ -39,3 +39,8 @@
   - Single dates rely on the server to refuse an hour that has started, as the free card's list does not.
   - The Telegram message for a part-held basket already named the court that didn't make it (ticket 08).
 - **Still to do:** deploy the site. No migration or `api` change is needed.
+
+**2026-12-08, about 22:40 GMT:** Deployed, from the agent's session.
+- No migration or `api` change was needed.
+- **Site:** `main` was fast-forwarded to `bookings` (2a1f5d9) and pushed. The Pages and test workflows passed. The live `app.js` and `bookings.js` match the commit byte for byte.
+- **Not yet tried:** a live run with several courts. The first real booking (ticket 11) is the planned first live run.
