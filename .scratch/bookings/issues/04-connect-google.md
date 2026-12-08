@@ -4,13 +4,13 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-human
+**Status:** resolved
 
 - [x] A setup script takes the owner through creating the Google project and client, runs the consent flow, creates the tennis calendar and stores every Google secret for the Edge Function
-- [ ] The project is not left in "Testing" status; the ticket records which project type was used and that its access does not lapse after 7 days
+- [x] The project is not left in "Testing" status; the ticket records which project type was used and that its access does not lapse after 7 days
 - [x] The scopes granted are the narrowest that let the system manage events on the tennis calendar and edit the booking sheet
 - [x] An owner-only check reports that the calendar is reachable and which of the expected columns (`date`, `time`, `court`, `paid_by`, `cost`, and the player columns) it found in the sheet's `bookings` table
-- [ ] The ticket records whether an event on the tennis calendar that invites the owner's own address appears on their main calendar
+- [x] The ticket records whether an event on the tennis calendar that invites the owner's own address appears on their main calendar
 - [x] The v1 runbook gains the Google steps, including how to re-authorise after access is revoked
 - [x] No Google credential is written to the database or the repo
 
@@ -64,3 +64,22 @@
 **2026-12-08:** The owner's browser defaults to another Google account, so the console refused the project ("You need additional access"). The wizard now asks once for the Google account (saved in `.env` as `GOOGLE_ACCOUNT`). It opens every console and Calendar page with `authuser=` set to that account, and passes it to the consent page as `login_hint`. The test calendar invite goes to that address too, so the wizard no longer asks for it separately.
 
 **2026-12-08:** The first run stopped at stage 7. Supabase CLI 3.5 won't change a hosted project without asking, and the wizard hides its output, so it couldn't ask: "Nothing was changed". The wizard now passes `--yes` (and `--remote`, which replaces the deprecated `--project-ref`) to `secrets set` and `functions deploy`. Every mode now sets all five Google secrets, so a run that stopped half-way can't leave one missing. The refresh token from that run was never stored, so consent runs again.
+
+**2026-12-08:** Live.
+- **Project type: External, published "In production", unverified.** The console offered only Internal and External; there was no "Personal". Internal needs a Workspace organisation.
+  - Publish app stayed greyed out until the Branding page had a home page, a privacy policy link (both the Pages site) and `jacopo-olivieri.github.io` as an authorised domain.
+  - The first consent attempt, made before publishing took effect, was refused with "Access blocked … being tested" (403 access_denied).
+  - After publishing, Google's token response had no `refresh_token_expires_in`, so **the access does not lapse after 7 days**.
+- **Calendar invite to the owner:** an event on the tennis calendar with the owner's own address as guest **does appear on their main calendar**, with the Tennis calendar hidden. Whether the invitation email arrived wasn't checked.
+  - The owner asked whether these could go to a calendar called "Personal". Google puts an invitation on the guest's primary calendar, and neither side can choose another. The app's `calendar.app.created` scope couldn't write elsewhere anyway. If "Personal" is the primary calendar, renamed, that's where they already land.
+- **The owner-only check passed:**
+  - "✓ The tennis calendar answers: Tennis".
+  - "✓ Found the bookings table on bookings, with columns: date, time, court, paid_by, cost, Andrea". Nothing was missing; Andrea is the only player so far.
+- **How it finished:** the wizard's second run was finished from the agent's session instead, following its steps:
+  1. consent through `google_auth.py`, with the token kept in a private temporary file and never printed;
+  2. the five secrets set with `--yes`, and `api` redeployed;
+  3. the check run as the owner;
+  4. the test calendar invite, then deleting the event and the token file.
+  
+  `supabase secrets list` shows all five `GOOGLE_*` secrets.
+- **Wizard fix from the run:** it saved the audience answer unquoted (`External, In production`), which breaks sourcing `.env`. It now saves it quoted, and the owner's `.env` line was quoted by hand.

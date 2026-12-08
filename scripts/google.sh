@@ -375,7 +375,9 @@ if [[ "$MODE" == all ]]; then
   note "on the consent page; that's expected."
   note "If publishing asks for a home page or privacy policy, use $SITE for both (Branding page)."
   ask GOOGLE_PROJECT_TYPE "Which audience did you pick, and what does the status read? (e.g. External, In production):"
-  write_env GOOGLE_PROJECT_TYPE "$GOOGLE_PROJECT_TYPE"
+  # Quoted, since the answer has spaces and .env is sourced; the saved default comes back quoted.
+  GOOGLE_PROJECT_TYPE=${GOOGLE_PROJECT_TYPE//\"/}
+  write_env GOOGLE_PROJECT_TYPE "\"$GOOGLE_PROJECT_TYPE\""
   pause
 
   # ── Client ─────────────────────────────────────────────────────────────
