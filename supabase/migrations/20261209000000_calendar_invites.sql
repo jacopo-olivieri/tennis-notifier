@@ -10,8 +10,8 @@
 --    `hours`). Bookings with no players merge the same way into entries with no guests.
 -- 3. An entry lists every booking it covers in `hours`, with all its players, so guests
 --    who can't see each other still see who plays each hour.
--- An entry whose start has passed is left out, and so is everything it covers: a
--- stretch under way is never changed or sent again.
+-- An entry is left out once it has ended. One under way stays, so its later hours can
+-- still change: a game that started at 10:00 and loses its 11:00 hour becomes 10–11.
 create function calendar_entries() returns jsonb
 language sql stable
 set search_path = public, pg_catalog
@@ -44,7 +44,7 @@ as $$
     select date, start_hour, end_hour, courts,
       array_agg(player_id) filter (where player_id is not null) as player_ids
     from stretches
-    where date + make_interval(hours => start_hour) > london_now()
+    where date + make_interval(hours => end_hour) > london_now()
     group by date, start_hour, end_hour, courts, player_id is null
   )
   select coalesce(jsonb_agg(e.entry order by e.date, e.start_hour, e.courts, e.entry->>'guests'), '[]')
@@ -107,21 +107,40 @@ create table sync_state (
 alter table sync_state enable row level security;
 insert into sync_state (target) values ('calendar');
 
+-- Marks every target dirty for a row change that can matter to it. housekeep() clearing
+-- bookings that have ended, and the deleted players they named, can't, so it leaves
+-- nothing pending and doesn't wake the Edge Function every night.
 create function mark_dirty() returns trigger
 language plpgsql
 set search_path = public, pg_catalog
 as $$
+declare
+  row_was jsonb := to_jsonb(coalesce(new, old));
 begin
+  if tg_table_name = 'player' then
+    if tg_op = 'DELETE' and row_was->>'deleted_at' is not null then
+      return null;
+    end if;
+  elsif tg_table_name = 'booking' then
+    if (row_was->>'date')::date + make_interval(hours => (row_was->>'hour')::int + 1) <= london_now() then
+      return null;
+    end if;
+  elsif not exists ( -- booking_player: its booking is gone when housekeep() clears it
+    select from booking b
+    where b.id = (row_was->>'booking_id')::bigint and b.date + make_interval(hours => b.hour + 1) > london_now()
+  ) then
+    return null;
+  end if;
   update sync_state set dirty_since = coalesce(dirty_since, london_now()), changes = changes + 1;
   return null;
 end
 $$;
 create trigger booking_marks_dirty after insert or update or delete on booking
-  for each statement execute function mark_dirty();
+  for each row execute function mark_dirty();
 create trigger booking_player_marks_dirty after insert or update or delete on booking_player
-  for each statement execute function mark_dirty();
+  for each row execute function mark_dirty();
 create trigger player_marks_dirty after insert or update or delete on player
-  for each statement execute function mark_dirty();
+  for each row execute function mark_dirty();
 
 -- Whether anything is waiting to be sent: the scan job's cheap check before it wakes the
 -- Edge Function.
@@ -135,7 +154,7 @@ $$;
 -- Starts a calendar run, or returns null when nothing is pending or another run is under
 -- way (one that hasn't reported in 5 minutes no longer counts). Returns
 -- {as_of, desired: calendar_entries(), sent: [what was sent for entries that haven't
--- started]}; `as_of` goes back to mark_synced.
+-- ended]}; `as_of` goes back to mark_synced.
 create function start_calendar_sync() returns jsonb
 language plpgsql
 set search_path = public, pg_catalog
@@ -158,7 +177,7 @@ begin
         'id', c.id, 'google_event_id', c.google_event_id, 'date', c.date, 'start_hour', c.start_hour,
         'end_hour', c.end_hour, 'courts', to_jsonb(c.courts), 'guests', to_jsonb(c.guests), 'content_hash', c.content_hash
       ) order by c.date, c.start_hour, c.id)
-      from calendar_entry c where c.date + make_interval(hours => c.start_hour) > london_now()
+      from calendar_entry c where c.date + make_interval(hours => c.end_hour) > london_now()
     ), '[]')
   );
 end
@@ -166,7 +185,7 @@ $$;
 
 -- Records an entry sent to Google: a new one when `entry.id` is null, otherwise a
 -- replacement for that one. Returns its id.
-create function calendar_sent(entry jsonb) returns bigint
+create function record_calendar_entry(entry jsonb) returns bigint
 language plpgsql
 set search_path = public, pg_catalog
 as $$
@@ -192,7 +211,7 @@ end
 $$;
 
 -- Forgets an entry withdrawn from Google.
-create function calendar_withdrawn(entry_id bigint) returns void
+create function forget_calendar_entry(entry_id bigint) returns void
 language sql
 set search_path = public, pg_catalog
 as $$
@@ -240,6 +259,14 @@ begin
     from member m where m.is_owner order by m.id limit 1
   );
 end
+$$;
+
+-- The stuck notice couldn't be sent: the next failure tries again.
+create function notice_unsent(target text) returns void
+language sql
+set search_path = public, pg_catalog
+as $$
+  update sync_state s set notified_at = null where s.target = notice_unsent.target
 $$;
 
 -- As before, plus for the owner `calendar`: {pending, stuck, error}, so the Bookings tab

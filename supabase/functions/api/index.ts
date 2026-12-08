@@ -115,7 +115,11 @@ async function saveWatches(req: Request): Promise<Response> {
 // never fails the request that saved it.
 async function sync(): Promise<SyncOutcome> {
   try {
-    return await syncCalendar(googleConfig(), rpc, (chatId, text) => sendMessage(BOT_TOKEN, chatId, text));
+    return await syncCalendar(
+      googleConfig(),
+      rpc,
+      async (chatId, text) => (await sendMessage(BOT_TOKEN, chatId, text)).status === 200,
+    );
   } catch (e) {
     console.error(e);
     return "failed";

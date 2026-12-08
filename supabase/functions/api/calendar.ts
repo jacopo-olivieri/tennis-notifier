@@ -1,7 +1,7 @@
 // Calendar invites: turning the entries the bookings call for (calendar_entries() in SQL)
 // into events on the tennis calendar, and keeping those events in step as bookings change.
-// Google sends the invitations, updates and cancellations, because every write notifies
-// all guests.
+// Google sends the calendar invites, their updates and their withdrawals, because every
+// write notifies all guests.
 
 import { accessToken, type GoogleConfig } from "./google.ts";
 
@@ -20,16 +20,7 @@ export type Entry = {
 export type Planned = Entry & { hash: string };
 
 // What was last sent to Google for an entry (the calendar_entry table).
-export type Sent = {
-  id: number;
-  google_event_id: string;
-  date: string;
-  start_hour: number;
-  end_hour: number;
-  courts: number[];
-  guests: string[];
-  content_hash: string;
-};
+export type Sent = Omit<Entry, "hours"> & { id: number; google_event_id: string; content_hash: string };
 
 export type Plan = { create: Planned[]; update: { from: Sent; to: Planned }[]; delete: Sent[] };
 
@@ -96,13 +87,16 @@ export async function withHashes(entries: Entry[]): Promise<Planned[]> {
 // How well a sent entry fits a wanted one on the same date, 0 for not at all: by the
 // guests they share, so a guest's event is changed rather than withdrawn and sent again.
 // A sent entry with no guests fits any wanted one it overlaps on a court, since nobody
-// but the owner sees it change. Ties go to the longer overlap in hours.
-function fit(from: Sent, to: Planned): number {
+// but the owner sees it change. Ties go to the closer hours, so when a shared entry
+// splits, the guest whose hours stay the same keeps their event and their reply.
+function pairingScore(from: Sent, to: Planned): number {
   if (from.date !== to.date) return 0;
   const overlap = Math.max(0, Math.min(from.end_hour, to.end_hour) - Math.max(from.start_hour, to.start_hour));
+  const apart = Math.max(from.end_hour, to.end_hour) - Math.min(from.start_hour, to.start_hour) - overlap;
+  const closeness = 2 * overlap - apart; // above -24 whatever the hours
   const shared = from.guests.filter((g) => to.guests.includes(g)).length;
-  if (shared) return shared * 100 + overlap;
-  return !from.guests.length && overlap && from.courts.some((c) => to.courts.includes(c)) ? overlap : 0;
+  if (shared) return shared * 100 + closeness;
+  return !from.guests.length && overlap && from.courts.some((c) => to.courts.includes(c)) ? Math.max(1, closeness) : 0;
 }
 
 // What to create, update and delete on Google so that what was sent becomes what is
@@ -110,7 +104,7 @@ function fit(from: Sent, to: Planned): number {
 // unless its event is unchanged. Unpaired wanted entries are created and unpaired sent
 // ones deleted, so an entry whose last guest left is withdrawn.
 export function planCalendar(desired: Planned[], sent: Sent[]): Plan {
-  const pairs = sent.flatMap((from, i) => desired.map((to, j) => ({ i, j, score: fit(from, to) })))
+  const pairs = sent.flatMap((from, i) => desired.map((to, j) => ({ i, j, score: pairingScore(from, to) })))
     .filter((p) => p.score > 0)
     .sort((a, b) => b.score - a.score || a.i - b.i || a.j - b.j);
   const paired = new Map<number, number>(); // sent index → desired index
@@ -204,7 +198,7 @@ async function applyRun(run: Run, config: GoogleConfig, rpc: Rpc, fetchFn: typeo
   const api = eventsApi(config, token.token, fetchFn);
   const plan = planCalendar(await withHashes(run.desired), run.sent);
   const record = (id: number | null, eventId: string, e: Planned) =>
-    rpc("calendar_sent", {
+    rpc("record_calendar_entry", {
       entry: {
         id, google_event_id: eventId, date: e.date, start_hour: e.start_hour, end_hour: e.end_hour,
         courts: e.courts, guests: e.guests, content_hash: e.hash,
@@ -214,7 +208,7 @@ async function applyRun(run: Run, config: GoogleConfig, rpc: Rpc, fetchFn: typeo
   for (const e of plan.create) await record(null, await api.create(calendarEvent(e)), e);
   for (const s of plan.delete) {
     await api.remove(s.google_event_id);
-    await rpc("calendar_withdrawn", { entry_id: s.id });
+    await rpc("forget_calendar_entry", { entry_id: s.id });
   }
 }
 
@@ -223,12 +217,13 @@ export type SyncOutcome = "idle" | "synced" | "pending" | "failed";
 // Sends whatever is pending to Google: "idle" when nothing was (or another run is under
 // way), "synced", "pending" when bookings kept changing for 3 runs in a row, "failed"
 // when Google couldn't be reached. A failure is counted, and the owner is told once it
-// is stuck (`notify` gets mark_sync_failed's message). Never throws for Google trouble;
-// the booking it follows is already saved.
+// is stuck (`notify` sends mark_sync_failed's message and says whether it went; if not,
+// the next failure tries again). Never throws for Google trouble; the booking it follows
+// is already saved.
 export async function syncCalendar(
   config: GoogleConfig,
   rpc: Rpc,
-  notify: (chatId: number, text: string) => Promise<unknown>,
+  notify: (chatId: number, text: string) => Promise<boolean>,
   fetchFn: typeof fetch = fetch,
 ): Promise<SyncOutcome> {
   for (let round = 0; round < 3; round++) {
@@ -242,7 +237,7 @@ export async function syncCalendar(
       const notice = await rpc("mark_sync_failed", {
         target: "calendar", error: trouble.message, revoked: trouble.revoked,
       }) as { chat_id: number; text: string } | null;
-      if (notice) await notify(notice.chat_id, notice.text);
+      if (notice && !await notify(notice.chat_id, notice.text)) await rpc("notice_unsent", { target: "calendar" });
       return "failed";
     }
     if (await rpc("mark_synced", { target: "calendar", as_of: run.as_of })) return "synced";

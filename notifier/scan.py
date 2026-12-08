@@ -15,6 +15,7 @@ from notifier.telegram import send_message
 def main():
     if rpc("release_claim_held"):
         print("release in progress: scan skipped")
+        retry_sync()
         return
     courts = []
     for i, (number, court) in enumerate(COURTS.items()):

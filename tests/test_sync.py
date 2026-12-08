@@ -69,3 +69,13 @@ def test_the_scan_pings_before_it_retries_google(monkeypatch):
     scan.main()
 
     assert order == ["ping", "retry"]
+
+
+def test_a_release_night_still_retries_google(monkeypatch):
+    order = []
+    monkeypatch.setattr(scan, "rpc", lambda fn, **_: fn == "release_claim_held")
+    monkeypatch.setattr(scan, "retry_sync", lambda: order.append("retry"))
+
+    scan.main()
+
+    assert order == ["retry"]

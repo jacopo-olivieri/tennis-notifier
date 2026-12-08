@@ -23,25 +23,43 @@
 
 - **SQL** (`20261209000000_calendar_invites.sql`):
   - `calendar_entries()` merges each player's hours into stretches (gaps-and-islands), groups players with the same date, start, end and courts, and lists every booking it covers with all its players and its note. Bookings with no players merge the same way into entries with no guests; they're never grouped with players.
-  - **A stretch under way is left alone.** Stretches are worked out from every live booking on today or later, and an entry whose start has passed is dropped with everything it covers. Dropping only the started hours, as "from bookings that haven't started" reads, would shorten a game in progress (10–12 becoming 11–12) or send a second invite for the rest of it.
-  - `calendar_entry` keeps what was sent. `sync_state` has one `calendar` row; ticket 06 adds `sheet`, and the same triggers mark it.
-  - Statement triggers on `booking`, `booking_player` and `player` mark every target dirty and count the change. So `save_player` and `delete_player` mark it with no change to ticket 01's functions.
+  - **An entry lasts until it ends, not until it starts.** Stretches are worked out from every live booking on today or later, and an entry is dropped only once its last hour is over.
+    - Dropping only the started hours, as "from bookings that haven't started" reads, would shorten a game in progress (10–12 becoming 11–12) or send a second invite for the rest of it.
+    - Dropping the whole entry at its start would leave a game under way deaf to changes to its later hours (story 25).
+    - A booking that has started can't change, so an entry under way changes only when its later hours do.
+  - `calendar_entry` keeps what was sent (`record_calendar_entry`, `forget_calendar_entry`). `sync_state` has one `calendar` row; ticket 06 adds `sheet`, and the same triggers mark it.
+  - Row triggers on `booking`, `booking_player` and `player` mark every target dirty and count the change. So `save_player` and `delete_player` mark it with no change to ticket 01's functions.
+    - `housekeep()` clearing bookings that have ended, and the deleted players they named, marks nothing, so it doesn't wake the Edge Function every night.
   - `mark_synced(target, as_of)` clears the mark only when the change count is still `as_of`. A timestamp can't tell, because two changes can share one.
   - `start_calendar_sync()` returns null when nothing is pending or another run holds the calendar. The hold lapses after 5 minutes, so a run that died doesn't block the rest.
-  - `mark_sync_failed` returns the owner's one Telegram message after the 5th failure in a row, or at once when access is revoked. `mark_synced` clears the failures and the notice, so a later stuck spell is told again.
+  - `mark_sync_failed` returns the owner's one Telegram message after the 5th failure in a row, or at once when access is revoked. `mark_synced` clears the failures and the notice, so a later stuck spell is told again. If Telegram refuses the message, `notice_unsent` lets the next failure send it again.
   - `member_state` gives the owner `calendar: {pending, stuck, error}`. `housekeep()` forgets entries that have ended.
 - **Edge Function:**
   - `calendar.ts` has `calendarEvent`, `planCalendar` and `syncCalendar`.
-  - The plan pairs sent and wanted entries on the same date by the guests they share, best fit first. A sent entry with no guests can also pair with any entry it overlaps on a court, so choosing players for a booking saved without any updates its event rather than replacing it.
+  - The plan pairs sent and wanted entries on the same date by the guests they share, best fit first, with ties going to the closer hours. When a shared entry splits, the guest whose hours stay the same keeps their event and their reply. A sent entry with no guests can also pair with any entry it overlaps on a court, so choosing players for a booking saved without any updates its event rather than replacing it.
   - Every write uses `sendUpdates=all`. An update reads the event first and keeps each remaining guest's reply. An event deleted by hand is made again, and one already gone counts as withdrawn.
   - Each change is recorded as soon as Google has it, so a run that fails half-way doesn't create duplicates next time.
   - Recording, changing players, calling off, and saving or deleting a player all sync after saving. Google trouble never fails the request.
   - `POST /sync` is the retry, for the owner (with `state`) or the `scan` job (`X-Sync-Secret`).
-- **Scan:** `notifier/sync.py` asks `sync_pending()`, then `POST /sync` only when something is waiting. It runs after the Healthchecks ping and only prints its trouble.
+- **Scan:** `notifier/sync.py` asks `sync_pending()`, then `POST /sync` only when something is waiting. It runs after the Healthchecks ping, and on release nights too, and only prints its trouble.
 - **Site:** for the owner, the Bookings tab says "Calendar invites: not sent yet" with Retry now, or a banner once stuck. Saving a player now reloads the bookings too.
 - **Tests:**
-  - 21 SQL tests in `tests/db/test_calendar_invites.py`: the three examples, stretches, guests, exclusions, the marks, the stuck notice and housekeep.
-  - 15 `deno test`s in `calendar_test.ts`: the event, the plan, and two runs against a fake Google.
-  - 4 pytest tests in `tests/test_sync.py`, and 3 site tests.
+  - 23 SQL tests in `tests/db/test_calendar_invites.py`: the three examples, stretches, guests, exclusions, the marks, the stuck notice and housekeep.
+  - 17 `deno test`s in `calendar_test.ts`: the event, the plan, and three runs against a fake Google.
+  - 5 pytest tests in `tests/test_sync.py`, and 3 site tests.
 - **Runbook:** step 11 in the v1 spec, plus the `SYNC_SECRET` rows in its secrets table.
+- **From the review:**
+  - Fixed:
+    - A game under way now follows changes to its later hours.
+    - `housekeep()` no longer marks the calendar pending every night.
+    - A stuck notice Telegram refused is sent again.
+    - When an entry splits, the pairing keeps the event of the guest whose hours stay the same.
+    - The scan retries on release nights too.
+    - The SQL functions that record what was sent are named as verbs.
+    - Comments follow the glossary ("withdrawals", not "cancellations").
+  - Left as is:
+    - The owner's sync status is in `member_state`, not `bookings_for`, which returns a list of bookings.
+    - `POST /sync` borrows `list_players` as its owner check, as `GET /google` does.
+    - The reauth instructions appear in both the SQL notice and the site banner.
+    - `sync_state.target` has a single value until ticket 06 adds `sheet`.
 - **The hand check, for the owner:** record a test booking with a player whose address is a second account, ideally a non-Google one (iCloud or Outlook). Check the invitation arrives. Add an hour and check it updates in place. Call it off and check it's withdrawn. Then note here how the invitation looks for the non-Google address.

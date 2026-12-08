@@ -136,6 +136,14 @@ Deno.test("adding an hour with a new partner updates one shared entry and create
   assertEquals(plan.delete, []);
 });
 
+Deno.test("when a shared entry splits, the guest whose hours stay the same keeps theirs", () => {
+  const old = sent({ start_hour: 10, end_hour: 11, guests: ["anna@example.com", "jacopo@example.com"] });
+  const jacopo = planned({ start_hour: 10, end_hour: 12, guests: ["jacopo@example.com"] });
+  const anna = planned({ start_hour: 10, end_hour: 11, guests: ["anna@example.com"] });
+
+  assertEquals(planCalendar([jacopo, anna], [old]), { create: [jacopo], update: [{ from: old, to: anna }], delete: [] });
+});
+
 Deno.test("each sent entry pairs with the entry sharing most guests", () => {
   const two = sent({ id: 1, guests: ["anna@example.com", "bob@example.com"] });
   const three = sent({ id: 2, courts: [3], guests: ["cy@example.com", "di@example.com"] });
@@ -181,10 +189,10 @@ Deno.test("a run creates the event with every guest notified and records it", as
     );
   };
 
-  assertEquals(await syncCalendar(config, db.rpc, () => Promise.resolve(), google as typeof fetch), "synced");
+  assertEquals(await syncCalendar(config, db.rpc, () => Promise.resolve(true), google as typeof fetch), "synced");
 
   assertEquals(requests[1], "POST https://www.googleapis.com/calendar/v3/calendars/cal/events?sendUpdates=all");
-  const recorded = db.calls.find(([fn]) => fn === "calendar_sent")![1].entry as Record<string, unknown>;
+  const recorded = db.calls.find(([fn]) => fn === "record_calendar_entry")![1].entry as Record<string, unknown>;
   assertEquals([recorded.id, recorded.google_event_id, recorded.guests], [null, "evt9", ["anna@example.com"]]);
   assertEquals(db.calls.at(-1), ["mark_synced", { target: "calendar", as_of: 7 }]);
 });
@@ -196,10 +204,19 @@ Deno.test("revoked access counts as a failure that tells the owner at once", asy
 
   const outcome = await syncCalendar(config, db.rpc, (chatId, text) => {
     told.push([chatId, text]);
-    return Promise.resolve();
+    return Promise.resolve(true);
   }, google as typeof fetch);
 
   assertEquals(outcome, "failed");
   assertEquals(db.calls.at(-1), ["mark_sync_failed", { target: "calendar", error: "invalid_grant", revoked: true }]);
   assertEquals(told, [[111, "stuck"]]);
+});
+
+Deno.test("a stuck notice Telegram refused is tried again at the next failure", async () => {
+  const db = fakeDb([entry()], { chat_id: 111, text: "stuck" });
+  const google = () => Promise.resolve(Response.json({ error: "invalid_grant" }, { status: 400 }));
+
+  await syncCalendar(config, db.rpc, () => Promise.resolve(false), google as typeof fetch);
+
+  assertEquals(db.calls.at(-1), ["notice_unsent", { target: "calendar" }]);
 });

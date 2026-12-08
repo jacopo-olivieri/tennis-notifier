@@ -148,14 +148,19 @@ def test_called_off_bookings_produce_nothing(db):
     assert entries(db) == []
 
 
-def test_started_bookings_produce_nothing_and_a_stretch_under_way_is_left_alone(db):
+def test_an_entry_lasts_until_it_ends_and_a_game_under_way_follows_changes_to_later_hours(db):
     o = owner(db)
     anna = add(db, o, "Anna", "anna@example.com")["id"]
-    record(db, o, [slot(2, THU_15_OCT, 15), slot(2, THU_15_OCT, 16), slot(2, THU_15_OCT, 19)], [anna])
+    record(db, o, [slot(2, THU_15_OCT, h) for h in (15, 16, 17)], [anna])
 
-    db.at("2026-10-15 15:00")
+    db.at("2026-10-15 15:30")
+    assert [shape(e) for e in entries(db)] == [("2026-10-15", 15, 18, [2], ["anna@example.com"])]
 
-    assert [shape(e) for e in entries(db)] == [("2026-10-15", 19, 20, [2], ["anna@example.com"])]
+    db.call("call_off", o, [db.one("select id from booking where hour = 17")])
+    assert [shape(e) for e in entries(db)] == [("2026-10-15", 15, 17, [2], ["anna@example.com"])]
+
+    db.at("2026-10-15 17:00")
+    assert entries(db) == []
 
 
 # --- the pending mark ---------------------------------------------------------------
@@ -195,6 +200,23 @@ def test_every_kind_of_change_marks_the_calendar_pending(db):
     assert after(lambda: db.call("save_player", o, anna["id"], "Anna B", "annab@example.com")) is True
     assert after(lambda: db.call("delete_player", o, anna["id"])) is True
     assert after(lambda: db.call("call_off", o, [booking])) is True
+
+
+def test_housekeeping_old_bookings_and_deleted_players_leaves_nothing_pending(db):
+    o = owner(db)
+    anna = add(db, o, "Anna", "anna@example.com")
+    record(db, o, [slot(2, THU_15_OCT, 15)], [anna["id"]])
+    db.at("2026-10-15 16:00")
+    db.call("delete_player", o, anna["id"])
+    db.at("2026-10-14 09:00")
+    synced(db, start(db))
+
+    db.at("2026-11-20 03:00")
+    db.one("select housekeep()")
+
+    assert db.one("select count(*) from booking") == 0
+    assert db.one("select count(*) from player") == 0
+    assert pending(db) is False
 
 
 def test_a_run_clears_the_mark_only_if_nothing_changed_meanwhile(db):
@@ -246,22 +268,26 @@ def sent_entry(**fields):
 def test_what_was_sent_is_kept_replaced_and_withdrawn(db):
     o = owner(db)
     record(db, o, [slot(2, THU_15_OCT, 15)])
-    entry_id = db.call("calendar_sent", sent_entry())
+    entry_id = db.call("record_calendar_entry", sent_entry())
 
-    db.call("calendar_sent", sent_entry(id=entry_id, end_hour=17, content_hash="h2"))
+    db.call("record_calendar_entry", sent_entry(id=entry_id, end_hour=17, content_hash="h2"))
     assert start(db)["sent"] == [sent_entry(id=entry_id, end_hour=17, content_hash="h2")]
     failed(db)
 
-    db.call("calendar_withdrawn", entry_id)
+    db.call("forget_calendar_entry", entry_id)
     assert start(db)["sent"] == []
 
 
-def test_an_entry_that_has_started_is_no_longer_planned_for(db):
+def test_an_entry_that_has_ended_is_no_longer_planned_for(db):
     o = owner(db)
     record(db, o, [slot(2, THU_15_OCT, 15), slot(2, THU_15_OCT, 18)])
-    db.call("calendar_sent", sent_entry())
-    db.at("2026-10-15 15:00")
+    db.call("record_calendar_entry", sent_entry())
 
+    db.at("2026-10-15 15:59")
+    assert len(start(db)["sent"]) == 1
+    failed(db)
+
+    db.at("2026-10-15 16:00")
     assert start(db)["sent"] == []
 
 
@@ -282,6 +308,17 @@ def test_the_owner_is_told_once_after_five_failures_in_a_row_and_a_success_clear
     synced(db, start(db))
     assert db.call("member_state", o)["calendar"] == {"pending": False, "stuck": False, "error": None}
     assert [failed(db) for _ in range(4)] == [None] * 4
+
+
+def test_a_notice_that_couldnt_be_sent_is_tried_again_at_the_next_failure(db):
+    o = owner(db)
+    record(db, o, [slot(2, THU_15_OCT, 15)])
+    failed(db, revoked=True)
+
+    db.call("notice_unsent", "calendar")
+
+    assert db.call("member_state", o)["calendar"]["stuck"] is False
+    assert failed(db, revoked=True)["chat_id"] == OWNER
 
 
 def test_revoked_access_tells_the_owner_at_once(db):
@@ -309,8 +346,8 @@ def test_a_change_not_sent_yet_shows_to_the_owner_only(db):
 def test_housekeep_forgets_what_was_sent_once_the_entry_has_ended(db):
     o = owner(db)
     record(db, o, [slot(2, THU_15_OCT, 18)])
-    db.call("calendar_sent", sent_entry())
-    db.call("calendar_sent", sent_entry(google_event_id="evt2", start_hour=18, end_hour=19))
+    db.call("record_calendar_entry", sent_entry())
+    db.call("record_calendar_entry", sent_entry(google_event_id="evt2", start_hour=18, end_hour=19))
 
     db.at("2026-10-15 16:00")
     db.one("select housekeep()")
