@@ -3,7 +3,7 @@
 // owner pays there by hand; nothing here ever enters payment details. Steps and pages as
 // recorded on 2026-12-08 (docs/research/camden_active_platform.md).
 
-import { type CamdenCredentials, challenged, LOGIN, ORIGIN, PAUSE_MS, TIMEOUT_MS, title as pageTitle, UA } from "./camden.ts";
+import { type CamdenCredentials, challenged, COURTS, LOGIN, ORIGIN, PAUSE_MS, TIMEOUT_MS, UA } from "./camden.ts";
 
 export type Slot = { court: number; date: string; hour: number };
 
@@ -15,12 +15,8 @@ export type HoldResult =
   | { ok: true; payUrl: string; camdenRef: string | null; expiresAt: string | null; amount: number | null; slots: Slot[]; missing: Slot[] }
   | { ok: false; message: string };
 
-// Each court's page, and the event id its booking links use: as COURTS in notifier/scraper.py.
-const COURTS: Record<number, { page: string; event: number }> = {
-  1: { page: "/courses/detail/171/lincoln-s-inn-fields-tennis-court-1/", event: 192 },
-  2: { page: "/courses/detail/176/lincoln-s-inn-fields-tennis-court-2/", event: 199 },
-  3: { page: "/courses/detail/177/lincoln-s-inn-fields-tennis-court-3/", event: 200 },
-};
+const sameSlot = (a: { court: number | null; date: string | null; hour: number | null }, b: Slot) =>
+  a.court === b.court && a.date === b.date && a.hour === b.hour;
 
 // A reason to stop, with the owner's words for it.
 class Stop extends Error {}
@@ -50,7 +46,7 @@ export async function holdCourts(
         if (cut > 0) cookies.set(pair.slice(0, cut).trim(), pair.slice(cut + 1).trim());
       }
       const body = await res.text();
-      if (challenged(res, body)) throw new Stop("Camden Active asked for a browser check (Cloudflare), so the system stopped.");
+      if (challenged(res, body)) throw new Stop("Camden Active asked for a browser check (Cloudflare), so the system stopped. Book by hand on Camden Active.");
       const location = res.headers.get("Location");
       if (!follow || !location || res.status < 300 || res.status > 399) return { res, body, url };
       const next = new URL(location, url);
@@ -71,7 +67,7 @@ export async function holdCourts(
       reply = JSON.parse(login.body);
     } catch { /* a page, not JSON: named by its title below */ }
     if (!login.res.ok || reply?.isLoggedIn !== true) {
-      const detail = reply ? JSON.stringify(reply).slice(0, 200) : pageTitle(login.body) || `HTTP ${login.res.status}`;
+      const detail = reply ? JSON.stringify(reply).slice(0, 200) : title(login.body) || `HTTP ${login.res.status}`;
       throw new Stop(`Camden Active refused the login (${detail}). Check the username and password with scripts/camden.sh check.`);
     }
 
@@ -81,7 +77,7 @@ export async function holdCourts(
       await sleep(PAUSE_MS);
       const page = await ask(ORIGIN + court.page);
       if (!page.res.ok || !page.body.includes("facility-hour")) {
-        throw new Stop(`Court ${slot.court}'s page wasn't what the system expects (${pageTitle(page.body) || `HTTP ${page.res.status}`}).`);
+        throw new Stop(`Court ${slot.court}'s page wasn't what the system expects (${title(page.body) || `HTTP ${page.res.status}`}).`);
       }
       await sleep(PAUSE_MS);
       const [y, m, d] = slot.date.split("-");
@@ -97,14 +93,13 @@ export async function holdCourts(
     }
 
     const items = basketItems(basket.body);
-    if (!items) throw new Stop(`The basket page wasn't what the system expects (${pageTitle(basket.body)}).`);
-    const ours = (i: BasketItem) => wanted.some((s) => s.court === i.court && s.date === i.date && s.hour === i.hour);
-    const others = items.filter((i) => !ours(i));
+    if (!items) throw new Stop(`The basket page wasn't what the system expects (${title(basket.body)}).`);
+    const others = items.filter((i) => !wanted.some((s) => sameSlot(i, s)));
     if (others.length) {
       throw new Stop(`Your Camden basket also has ${others.map((i) => i.text).join(", ")}, which the system didn't put there. ` +
         "Nothing was paid for or removed: finish or empty the basket on Camden Active.");
     }
-    const held = wanted.filter((s) => items.some((i) => i.court === s.court && i.date === s.date && i.hour === s.hour));
+    const held = wanted.filter((s) => items.some((i) => sameSlot(i, s)));
     const missing = wanted.filter((s) => !held.includes(s));
     if (!held.length) {
       leftover = "";
@@ -128,7 +123,7 @@ export async function holdCourts(
     const amount = costs.every((c) => c !== null) ? Math.round(costs.reduce((t, c) => t + c!, 0) * 100) / 100 : null;
     return { ok: true, ...pay, amount, slots: held, missing };
   } catch (e) {
-    if (e instanceof Stop) return { ok: false, message: `${e.message}${leftover || (e.message.includes("Cloudflare") ? " Book by hand on Camden Active." : "")}` };
+    if (e instanceof Stop) return { ok: false, message: e.message + leftover };
     const why = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
     return { ok: false, message: `Camden Active didn't answer (${why}).${leftover}` };
   }

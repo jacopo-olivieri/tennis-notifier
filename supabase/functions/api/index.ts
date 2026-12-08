@@ -4,7 +4,7 @@
 
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { syncCalendar } from "./calendar.ts";
-import { checkCamdenLogin } from "./camden.ts";
+import { type CamdenCredentials, checkCamdenLogin } from "./camden.ts";
 import { checkGoogle, type GoogleConfig } from "./google.ts";
 import { holdCourts, holdMessage, type Slot } from "./hold.ts";
 import { syncSheet } from "./sheet.ts";
@@ -241,7 +241,7 @@ async function googleCheck(ownerId: number): Promise<unknown> {
 }
 
 // The owner's Camden Active login, set by scripts/camden.sh; null until then.
-function camdenCredentials(): { username: string; password: string } | null {
+function camdenCredentials(): CamdenCredentials | null {
   const username = Deno.env.get("CAMDEN_USERNAME") ?? "";
   const password = Deno.env.get("CAMDEN_PASSWORD") ?? "";
   return username && password ? { username, password } : null;
@@ -258,7 +258,7 @@ async function camdenCheck(ownerId: number): Promise<unknown> {
 
 const isSlot = (s: unknown): s is Slot => {
   const { court, date, hour } = (s ?? {}) as Record<string, unknown>;
-  return Number.isInteger(court) && typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isInteger(hour);
+  return [1, 2, 3].includes(court as number) && typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isInteger(hour);
 };
 
 // The booking run (hold.ts): logs in to Camden Active as the owner, puts the courts in the
@@ -267,7 +267,7 @@ const isSlot = (s: unknown): s is Slot => {
 // started, is booked or is already held (409). A run that stopped answers 409 with why.
 // Otherwise the hold is saved, the owner gets its payment link by Telegram, and the
 // reply is {pay_url, hold, missing, telegram: "sent" | "failed", state}, for the site to
-// go to pay_url; hold is null if saving it failed, when the link still goes out. Nothing here enters payment details: the owner pays on that page.
+// go to pay_url; hold is null, and no message goes, if saving it failed. Nothing here enters payment details: the owner pays on that page.
 async function startHold(req: Request, ownerId: number): Promise<unknown> {
   const body = await req.json().catch(() => null);
   const slots = Array.isArray(body?.slots) && body.slots.every(isSlot) ? body.slots as Slot[] : null;
@@ -284,25 +284,21 @@ async function startHold(req: Request, ownerId: number): Promise<unknown> {
     await rpc("end_hold_run", { owner_id: ownerId });
     return json({ error: "run_stopped", message: result.message }, 409);
   }
-  // Camden has made the payment link, so the owner gets it even if saving the hold fails.
-  let hold = null;
-  let chatId: number | null = null;
+  // Camden has made the payment link, so the browser gets it even if saving the hold fails.
+  let saved: { hold: unknown; chat_id: number } | null = null;
   try {
-    const saved = await rpc("create_hold", {
+    saved = await rpc("create_hold", {
       owner_id: ownerId, slots: result.slots, pay_url: result.payUrl, camden_ref: result.camdenRef,
       amount: result.amount, expires_at: result.expiresAt,
     }) as { hold: unknown; chat_id: number };
-    ({ hold } = saved);
-    chatId = saved.chat_id;
   } catch (e) {
     console.error(e);
     await rpc("end_hold_run", { owner_id: ownerId }).catch(console.error);
-    chatId = (await db.from("member").select("telegram_id").eq("id", ownerId).single()).data?.telegram_id ?? null;
   }
-  const sent = chatId === null ? null : await sendMessage(BOT_TOKEN, chatId, holdMessage(result));
+  const sent = saved ? await sendMessage(BOT_TOKEN, saved.chat_id, holdMessage(result)) : null;
   if (sent?.status !== 200) console.error(`hold message: ${sent?.status} ${sent?.error}`);
   return {
-    pay_url: result.payUrl, hold, missing: result.missing, telegram: sent?.status === 200 ? "sent" : "failed",
+    pay_url: result.payUrl, hold: saved?.hold ?? null, missing: result.missing, telegram: sent?.status === 200 ? "sent" : "failed",
     state: await rpc("member_state", { member_id: ownerId }),
   };
 }

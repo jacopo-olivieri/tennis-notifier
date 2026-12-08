@@ -138,11 +138,12 @@ const sameSlot = (a, b) => a.court === b.court && a.date === b.date && a.hour ==
 
 // The courts free in the owner's watched hours (weekly {weekday, hour} or single-date
 // {date, hour}), soonest first, from the state's availability, which covers the booking
-// window. Courts the group has booked or holds are left out, and hours that have started
-// by `now` ({date, hour} in London). Each is {date, hour, label, courts}.
+// window. Courts the group has booked, or holds on a link that hasn't lapsed, are left out,
+// and so are hours that have started by `now` ({date, hour} in London). Each is
+// {date, hour, label, courts}.
 export function freeToBook(availability, watches, bookings, holds, now) {
   const watched = a => watches.some(w => w.hour === a.hour && (w.date ? w.date === a.date : w.weekday === weekdayOf(a.date)));
-  const taken = [...bookings, ...holds.flatMap(h => h.slots)];
+  const taken = [...bookings, ...holds.filter(h => !h.expired).flatMap(h => h.slots)];
   return availability
     .filter(a => (a.date > now.date || (a.date === now.date && a.hour > now.hour)) && watched(a))
     .map(a => ({

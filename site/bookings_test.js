@@ -262,3 +262,9 @@ Deno.test("an open hold shows its courts, when to pay by and its link; a lapsed 
   assertEquals(holdLines([{ ...hold, expired: true, amount: null }])[0].status, "The payment link lapsed at 09:30 on Wed 14 Oct");
   assertEquals(holdLines([{ ...hold, expires_at: null }])[0].status, "£14.30");
 });
+
+Deno.test("a lapsed hold's court is offered again", () => {
+  const holds = [{ expired: true, slots: [{ court: 3, date: "2026-10-15", hour: 15 }] }];
+
+  assertEquals(freeToBook([free("2026-10-15", 15, [3])], [{ weekday: 4, hour: 15 }], [], holds, WED_9AM)[0].courts, [3]);
+});

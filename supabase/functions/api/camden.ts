@@ -4,8 +4,14 @@
 export type CamdenCredentials = { username: string; password: string };
 
 export const ORIGIN = "https://camdenactive.camden.gov.uk";
-// Court 1's page, which the booking run opens before putting a slot in the basket.
-const COURT_PAGE = `${ORIGIN}/courses/detail/171/lincoln-s-inn-fields-tennis-court-1/`;
+// Each court's page, and the event id its booking links use: as COURTS in notifier/scraper.py.
+export const COURTS: Record<number, { page: string; event: number }> = {
+  1: { page: "/courses/detail/171/lincoln-s-inn-fields-tennis-court-1/", event: 192 },
+  2: { page: "/courses/detail/176/lincoln-s-inn-fields-tennis-court-2/", event: 199 },
+  3: { page: "/courses/detail/177/lincoln-s-inn-fields-tennis-court-3/", event: 200 },
+};
+// Court 1's page, which the check opens before logging in.
+const COURT_PAGE = ORIGIN + COURTS[1].page;
 export const LOGIN = `${ORIGIN}/api/security/login/`;
 // The scanner's browser User-Agent (notifier/scraper.py), which Camden has always answered.
 export const UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0 Safari/537.36";
@@ -109,6 +115,6 @@ function refusedPage(res: Response, body: string): Answer {
   return { outcome: "refused", status: res.status, detail: title(body) || `HTTP ${res.status}` };
 }
 
-export function title(html: string): string {
+function title(html: string): string {
   return html.match(/<title>([\s\S]*?)<\/title>/i)?.[1].replace(/\s+/g, " ").trim() ?? "";
 }

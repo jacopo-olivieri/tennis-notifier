@@ -30,3 +30,13 @@
 - **Site:** for the owner, the Bookings tab shows these cards: "Waiting for payment" (open holds with their Pay link and pay-by time), then "Free in your watched hours" (one Book button per court, soonest first, leaving out courts booked or held), then the record form. While a run works, the card says "Holding Court N…", says the wait is normal, and disables every button. Checked in the browser against a stub API.
 - **CI fix:** `deno test supabase/functions/` now runs with `--allow-read=docs/research`. `camden_test.ts` had failed in CI since ticket 07 for want of it.
 - **Still to do:** apply the migration, deploy `api` and the site. The live run is checked with the first real booking (ticket 11).
+
+**2026-12-08, after review:**
+- A hold whose payment link has lapsed no longer blocks the same court. `start_hold` accepts it again and the free list shows it again. A hold with no known expiry counts as lapsed 45 minutes after it was made (`hold_lapsed`).
+- `POST /holds` refuses a court number other than 1–3 as bad data.
+- If saving the hold fails, the browser still gets the payment link, but no Telegram message is sent. This removes the Edge Function's one direct table read.
+- Court pages are defined once, in `camden.ts`.
+- **Left as they are:**
+  - The amount comes from the basket, and the booking number may be null. Both wait on ticket 11's real booking.
+  - The fallback doesn't read `fdCourseBookingId`, a different Camden id from the one the status lookup takes.
+- **Open question for the owner:** `GLOSSARY.md` defines a Hold as one slot. The spec's data model makes one hold one basket, which may hold several courts. The code follows the spec, so one of the two should be reworded.

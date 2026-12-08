@@ -22,6 +22,16 @@ create table hold_slot (
 );
 alter table hold_slot enable row level security;
 
+-- Whether a hold's payment link has lapsed: at its expiry, or when that isn't known,
+-- 45 minutes after it was made, which is about when Camden frees an unpaid slot. A
+-- lapsed hold no longer keeps its courts from being held again.
+create function hold_lapsed(h hold) returns boolean
+language sql stable
+set search_path = public, pg_catalog
+as $$
+  select coalesce(h.expires_at, h.created_at + interval '45 minutes') <= london_now()
+$$;
+
 -- One booking run at a time: the row says until when the current one counts as under way.
 -- A run takes about a minute; one that never reports back stops blocking after 5 minutes.
 create table hold_run (
@@ -33,14 +43,14 @@ insert into hold_run default values;
 
 -- Holds the owner can still act on: not dismissed, with an hour still to come, oldest
 -- first: [{id, pay_url, amount, expires_at, expired, slots: [{court, date, hour}]}].
--- One past its expiry stays, marked expired, since the owner may have paid in time.
+-- One whose link has lapsed stays, marked expired, since the owner may have paid in time.
 create function open_holds() returns jsonb
 language sql stable
 set search_path = public, pg_catalog
 as $$
   select coalesce(jsonb_agg(jsonb_build_object(
     'id', h.id, 'pay_url', h.pay_url, 'amount', h.amount, 'expires_at', h.expires_at,
-    'expired', coalesce(h.expires_at <= london_now(), false),
+    'expired', hold_lapsed(h),
     'slots', (select jsonb_agg(jsonb_build_object('court', s.court, 'date', s.date, 'hour', s.hour)
                 order by s.date, s.hour, s.court)
               from hold_slot s where s.hold_id = h.id)
@@ -55,7 +65,7 @@ $$;
 --   anyone but the owner: 42501;
 --   no slots: 22023;
 --   a run already under way, or a slot that has started, is booked by the group or is in
---   an open hold: 55000, worded for the owner.
+--   a hold whose link hasn't lapsed: 55000, worded for the owner.
 create function start_hold(owner_id bigint, slots jsonb) returns void
 language plpgsql
 set search_path = public, pg_catalog
@@ -79,7 +89,8 @@ begin
      or exists (select from booking b where (b.court, b.date, b.hour) = (c.court, c.date, c.hour)
                 and b.called_off_at is null)
      or exists (select from hold_slot s join hold h on h.id = s.hold_id
-                where (s.court, s.date, s.hour) = (c.court, c.date, c.hour) and h.dismissed_at is null)
+                where (s.court, s.date, s.hour) = (c.court, c.date, c.hour) and h.dismissed_at is null
+                  and not hold_lapsed(h))
   order by c.date, c.hour, c.court
   limit 1;
   if found then
@@ -104,7 +115,7 @@ set search_path = public, pg_catalog
 as $$
 begin
   perform require_owner(owner_id);
-  update hold_run set running_until = null where true;
+  update hold_run r set running_until = null where r.only_row;
 end
 $$;
 
@@ -128,7 +139,7 @@ begin
   returning id into made;
   insert into hold_slot (hold_id, court, date, hour)
   select made, c.court, c.date, c.hour from slots_of(slots) c;
-  update hold_run set running_until = null where true;
+  update hold_run r set running_until = null where r.only_row;
 
   return jsonb_build_object(
     'hold', (select h from jsonb_array_elements(open_holds()) h where (h->>'id')::bigint = made),

@@ -163,3 +163,24 @@ def test_housekeeping_clears_a_hold_once_its_hours_have_passed(db):
     db.at("2026-10-15 16:00")
     db.call("housekeep")
     assert db.one("select count(*) from hold") == 0
+
+
+def test_a_lapsed_hold_no_longer_stops_the_court_being_held_again(db):
+    o = owner(db)
+    start(db, o, [slot(1, THU_15_OCT, 15)])
+    create(db, o, [slot(1, THU_15_OCT, 15)])  # lapses at 09:30
+
+    db.at("2026-10-14 09:30")
+    start(db, o, [slot(1, THU_15_OCT, 15)])
+
+
+def test_a_hold_without_an_expiry_counts_as_lapsed_after_45_minutes(db):
+    o = owner(db)
+    start(db, o, [slot(1, THU_15_OCT, 15)])
+    create(db, o, [slot(1, THU_15_OCT, 15)], expires_at=None)
+
+    db.at("2026-10-14 09:44")
+    assert [h["expired"] for h in holds(db, o)] == [False]
+    db.at("2026-10-14 09:45")
+    assert [h["expired"] for h in holds(db, o)] == [True]
+    start(db, o, [slot(1, THU_15_OCT, 15)])
