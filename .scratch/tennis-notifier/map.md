@@ -4,7 +4,7 @@ Label: wayfinder:map
 
 ## Destination
 
-A build-ready spec for a free, always-on notifier. It tells a small invite-only group of members, by Telegram, when a Lincoln's Inn Fields slot matching one of their watches becomes bookable. Members manage their watches on a minimal website. It never books anything. The spec should be complete enough to implement v1 in one session.
+A build-ready spec for a free, always-on notifier. It tells a small invite-only group of members, by Telegram, when a Lincoln's Inn Fields slot matching one of their watches becomes bookable. Members manage their watches on a minimal website. Alerts never book anything. (Later, the [bookings spec](../bookings/spec.md) let the owner alone book from the site, up to Camden's payment page.) The spec should be complete enough to implement v1 in one session.
 
 ## Notes
 
@@ -14,7 +14,7 @@ A build-ready spec for a free, always-on notifier. It tells a small invite-only 
   - **Members:** 5–20 friends, invite-only. Sign-in is decided under [Choose the alert channels](decisions/07-choose-alert-channels.md).
   - **Watches:** recurring weekday + time window, or one-off date + window. Any court, 1-hour slots. (Refined to chosen hours in [Prototype the watch-management website](decisions/08-watch-management-website.md).)
   - **Events:** both release drops and cancellations matter.
-  - **Alerts:** notify only, never book. Re-alert every time a slot goes booked → free, at any hour, with no quiet hours.
+  - **Alerts:** notify only, never book (the owner's tap-to-book came later, in the [bookings spec](../bookings/spec.md)). Re-alert every time a slot goes booked → free, at any hour, with no quiet hours.
   - **Website:** a simple, minimal one for managing watches.
   - **Hosting:** must be free and must not run on the owner's Mac.
 - Poll politely: it's a council site.

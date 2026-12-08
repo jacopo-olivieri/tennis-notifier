@@ -13,7 +13,7 @@ Lincoln's Inn Fields has three council tennis courts, booked on Camden Active. T
 
 A free, always-on notifier for an invite-only group of about 5–20 Members. Each Member signs in to a minimal website with Telegram and picks the hours they want to play: weekly hours (e.g. every Tue 18:00) or single dates (e.g. Sat 31 Oct 10:00, even if that date isn't bookable yet). Each chosen hour is a Watch. Any court matches.
 
-The notifier checks Camden Active every 5 minutes by day and every 15 minutes overnight, plus a 10-second burst at the midnight release. When a slot matching someone's Watch becomes bookable, through a Release drop or a Cancellation, the bot sends that Member a short Telegram DM listing the free hours and courts, with a link to each court's page. At 20:00 it sends a Heads-up for hours that should open at midnight. It never books anything; Members book on Camden Active themselves.
+The notifier checks Camden Active every 5 minutes by day and every 15 minutes overnight, plus a 10-second burst at the midnight release. When a slot matching someone's Watch becomes bookable, through a Release drop or a Cancellation, the bot sends that Member a short Telegram DM listing the free hours and courts, with a link to each court's page. At 20:00 it sends a Heads-up for hours that should open at midnight. Alerts never book anything; Members book on Camden Active themselves. (Since the [bookings spec](../bookings/spec.md), the owner alone can also book from the site, up to Camden's payment page.)
 
 The owner learns about outages through an external dead-man's switch, not from the notifier itself.
 
@@ -65,7 +65,7 @@ The owner learns about outages through an external dead-man's switch, not from t
 30. As a member, I want a "Your watches" panel with Weekly and Single dates lists, contiguous hours merged into lines (e.g. "Sat · Sun 08:00–10:00"), each with its current free count and a × to remove it, so that I can review and prune my watches.
 31. As a member, I want to stop watching by clicking hours off rather than through a separate pause switch, so that there's only one way to change what I get.
 32. As a member, I want a footer showing when the last check ran and the bookable-until date, so that I can trust the data is fresh.
-33. As a member, I want the site to remind me that booking stays on Camden Active, so that I don't expect it to book for me.
+33. As a member, I want the site to remind me that booking stays on Camden Active, so that I don't expect it to book for me. (Superseded: the reminder was dropped from the footer, and the [bookings spec](../bookings/spec.md) lets the owner book from the site. Members still book on Camden Active.)
 34. As a member on a phone, I want the same layout stacked, with the weekly detail directly under the grid, so that I can manage watches on mobile.
 
 ### Alerts
@@ -352,7 +352,7 @@ The SQL seam already covers everything this glue calls.
 
 ## Out of Scope
 
-- Auto-booking, or storing members' Camden credentials.
+- Auto-booking, or storing members' Camden credentials. (The [bookings spec](../bookings/spec.md) later added tap-to-book for the owner only, with the owner's credentials; members' credentials are still never stored.)
 - A public service; membership is invite-only.
 - Venues other than Lincoln's Inn Fields, including others on Camden Active.
 - Email and WhatsApp alerts; Telegram is the only Channel.

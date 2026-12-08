@@ -9,4 +9,13 @@
 - [ ] The owner books a wanted court with tap-to-book, pays on Camden's page, and ends with a confirmed booking on Camden Active and a booking on the site
 - [ ] The platform notes record: whether the hold starts at the basket or at "Proceed to payment"; whether a payment link made by the system can be paid from the owner's browser and completes on return; whether the basket belongs to the account or the session; and what the payment status lookup returns once paid
 - [ ] Anything that didn't work as the spec assumed is written into the spec, with a follow-up ticket where it needs code
-- [ ] The v1 spec and map no longer say the system never books, and the site's reminder that booking stays on Camden Active is worded so it is true for members and the owner alike
+- [x] The v1 spec and map no longer say the system never books, and the site's reminder that booking stays on Camden Active is worded so it is true for members and the owner alike
+
+## Notes
+
+- The v1 spec, map and the bookings spec's Further Notes are updated. The site needed no change: the footer's "Booking stays on Camden Active" was dropped in 79ec18f, and nothing else on the site says the system never books (the waiting card says it never pays, which stays true).
+- The rest needs the owner in person and a real payment. What to note during the run:
+  1. Right after Book (basket filled, payment link made), check the court's page: is the hour already shown as taken? Then again after opening the payment link. This tells whether the hold starts at the basket or at "Proceed to payment".
+  2. Open the payment link from the site in the owner's own browser (not the server's session) and pay. Does the return to `callback.aspx` show a confirmed booking?
+  3. Before paying, sign in to Camden Active in the browser and open the basket: is the held court there? If yes, the basket belongs to the account.
+  4. After paying, open `pay.camden.heycentric.io/api/v1/portal/payments/external/<booking number>/status` and save what it returns.

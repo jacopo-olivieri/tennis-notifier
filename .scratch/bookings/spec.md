@@ -269,5 +269,5 @@ Tests check behaviour at the same three seams as v1.
 - **If the status lookup is unusable**, the "I've paid" button is the whole mechanism and the `scan` job's hold check is dropped.
 - **A tap is slow** because Camden is: five or six requests at about 7 seconds each. The site should say so while it waits.
 - **Polite use:** a booking run is a handful of requests made only when the owner taps, on top of v1's polling.
-- **v1 documents to update when this ships:** the v1 spec and map list auto-booking as out of scope, and the site footer reminds members that booking stays on Camden Active, which remains true for everyone but the owner.
+- **v1 documents updated (ticket 11):** the v1 spec and map now say that alerts never book and that the owner alone can book from the site. The footer's "Booking stays on Camden Active" was already dropped when Single dates gained booking links; the waiting card says the system never pays, which is true for everyone.
 - **The recording** behind the platform facts held the owner's login and was kept out of the repo. Only the sanitised basket page was saved.
