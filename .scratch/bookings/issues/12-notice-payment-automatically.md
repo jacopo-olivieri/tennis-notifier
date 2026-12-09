@@ -4,7 +4,7 @@
 
 **Blocked by:** 11
 
-**Status:** built, not deployed
+**Status:** deployed 2026-12-09 (migration applied; the scan job runs from main)
 
 - [x] While a hold is open, each regular check asks the payment provider's status lookup about it, and makes no such request when no hold is open
 - [x] A hold reported as paid is confirmed exactly as "I've paid" would, once
