@@ -4,7 +4,7 @@
 
 **Blocked by:** 01, 05, 06, 07, 10, 11, 12, 13
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 **Type:** HITL
 
@@ -12,7 +12,7 @@
 - [x] A fine-grained PAT (this repo, Actions write only, maximum expiry) is stored in cron-job.org
 - [x] cron-job.org dispatches `scan` every 5 min 07:00–23:00 and every 15 min 23:00–07:00, and `release` at 23:45 and 23:50, all Europe/London
 - [x] The `observe` workflow is disabled and removed, and `data/` commits stop
-- [ ] Smoke test passes: a manual `scan` stores slots and turns the `scan` check green; owner login, an invite redeemed from a second Telegram account, and a saved watch delivers the new-watch DM
+- [x] Smoke test passes: a manual `scan` stores slots and turns the `scan` check green; owner login, an invite redeemed from a second Telegram account, and a saved watch delivers the new-watch DM
 - [x] The first midnight release is watched live and the `release` check goes green
 - [x] The runbook's PAT-rotation step is in place
 
@@ -47,3 +47,5 @@
 - The 23:45 run ([38977627183](https://github.com/jacopo-olivieri/tennis-notifier/actions/runs/38977627183)) claimed the release of 2026-11-20. Its probe saw the day open at 00:00:06, `record_release` returned 0 messages because nobody watches those hours, and it logged `ping: 200`.
 - The 23:50 run ([38978102606](https://github.com/jacopo-olivieri/tennis-notifier/actions/runs/38978102606)) queued, then logged "not claimed … exiting". Scheduled scans carried on through the morning.
 - Still open: confirm the members smoke test (stage 5).
+
+**2026-12-09:** The owner confirmed the members smoke test (stage 5): owner login, an invite redeemed from a second Telegram account, and the new-watch DM all work. The database holds no trace of it, which fits: `housekeep()` deletes used invites and alerts after 30 days. Resolved.
