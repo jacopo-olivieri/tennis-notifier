@@ -14,7 +14,7 @@ Compare candidates such as GitHub Actions cron with a static site plus a free DB
 
 ## Answer
 
-Full comparison: `docs/research/free_hosting_options.md` on branch `research/free-hosting-options` (sources read 2026-10-04).
+Full comparison: [`docs/research/free_hosting_options.md`](../../../docs/research/free_hosting_options.md) (sources read 2026-10-04).
 
 - **Ruled out:** Fly.io (no free tier any more), Vercel Hobby (cron at most once a day), Netlify Free (30 s limit for scheduled functions, hard credit cap).
 - **Candidate 1: GitHub Actions + Supabase (Postgres, plus Auth if useful) + a static site on GitHub Pages or Cloudflare Pages.** No CPU or runtime cap, so the existing Python scraper works as it is. Free only in a public repo.
