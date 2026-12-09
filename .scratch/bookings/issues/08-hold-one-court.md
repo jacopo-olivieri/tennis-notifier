@@ -4,7 +4,7 @@
 
 **Blocked by:** 02, 07
 
-**Status:** deployed; the live run waits on the first real booking (ticket 11)
+**Status:** deployed; first live run done in ticket 11
 
 - [x] The owner's Bookings tab lists free courts in their watched hours for the next five weeks, soonest first; other members don't see this list
 - [x] Pressing Book shows "Holding Court N…" until the run finishes, and says the wait is normal
