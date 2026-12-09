@@ -176,7 +176,7 @@ Pure functions, tested against saved pages: `basketItems(html)`, `continueForm(h
 
 **Payment is never automated.** The payment page is Stripe's, with its invisible CAPTCHA and device fingerprinting. The owner pays by hand with card, Link or Google Pay.
 
-**Becoming a booking:** while a hold is open, each `scan` run asks the payment provider's status lookup for that booking number. When it reports paid, `confirm_hold` turns the hold's slots into bookings with their share of the amount. The owner's "I've paid" button calls the same function. An unpaid hold past its expiry stays listed for the owner with "I've paid" and "Dismiss" until one is pressed or its slot starts.
+**Becoming a booking:** while a hold is open, each `scan` run asks the payment provider's status lookup for that booking number. When it reports paid, `confirm_hold` turns the hold's slots into bookings with their share of the amount. The owner's "I've paid" button calls the same function. An unpaid hold past its expiry stays listed for the owner with "I've paid" and "Dismiss" until one is pressed or its slot starts. The owner can also dismiss a hold before it lapses, on deciding not to pay: it leaves the site only, Camden Active keeps the slot until the link lapses, and a payment after dismissing isn't noticed.
 
 **One run at a time:** a second Book while a hold is being made is refused.
 

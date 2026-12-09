@@ -19,7 +19,8 @@ _Avoid_: recurring watch, one-off watch, time window
 
 **Heads-up**: An evening message telling a member that slots matching their watch become bookable at the next release drop, so they can be ready at midnight. It is sent in addition to the alert at release.
 
-**Hold**: A slot sitting unpaid in someone's Camden Active basket. It shows as booked, and lapses back to free after about 45 minutes if it isn't paid for. The owner's own hold (one basket, which may hold several slots) is not yet a booking: once paid, it is confirmed and becomes one booking per slot; if it lapses unpaid, the owner can dismiss it.
+**Hold**: A slot sitting unpaid in someone's Camden Active basket. It shows as booked, and lapses back to free after about 45 minutes if it isn't paid for. The owner's own hold (one basket, which may hold several slots) is not yet a booking: once paid, it is confirmed and becomes one booking per slot. While it is unpaid, whether or not it has lapsed, the owner can dismiss it: it leaves the system, which then ignores any later payment of its link, while Camden Active keeps holding the slot until it lapses.
+_Avoid_: cancel a hold, which would clash with cancellation
 
 **Booking**: One slot booked and paid for on Camden Active, together with the players chosen for it and the player who paid. Two hours on a court are two bookings, and so are two courts at the same time. Only the owner records and changes bookings, including ones another player paid for; every member can see them. Its players can change until it starts, and until then the owner can correct its date, hour or court if it was recorded wrongly, unless the system saw what Camden charged for it.
 _Avoid_: game, session, reservation

@@ -363,8 +363,8 @@ async function holdPaid(id) {
 }
 
 // Drops a hold whose link lapsed unpaid; nothing is booked.
-async function dismissHold(id, label) {
-  if (S.busy || !confirm(`Dismiss the hold on ${label}? Only do this if you didn't pay.`)) return;
+async function dismissHold(id, question) {
+  if (S.busy || !confirm(question)) return;
   const res = await bookingCall("DELETE", `/holds/${id}`, undefined, "Couldn't dismiss that hold. Try again.");
   if (res) show("member", { state: res.body.state, gone: null, note: "Hold dismissed." });
 }
@@ -535,7 +535,7 @@ function bookingsCard() {
 
 // The owner's open holds: courts in their Camden basket waiting for payment, each with
 // its payment link, which also came by Telegram, and "I've paid" to turn it into
-// bookings. One whose link lapsed can also be dismissed.
+// bookings, or Dismiss when the owner decides not to pay, before or after the link lapses.
 function holdsCard() {
   const lines = holdLines(S.state.holds ?? []);
   const gone = S.gone ? `<div class="banner" role="alert"><b>Before you pay.</b> ${esc(S.gone.text)}
@@ -544,8 +544,8 @@ function holdsCard() {
   const disabled = S.busy ? "disabled" : "";
   const row = h => `<div class="booking"><b>${esc(h.label)}</b><span class="muted">${esc(h.status)}</span>
     <span class="row-r"><a class="btn ${h.expired ? "ghost" : "primary"}" href="${esc(h.pay_url)}" target="_blank" rel="noopener">Pay on Camden Active ↗</a>
-      <button class="btn" data-act="hold-paid" data-id="${h.id}" ${disabled}>I've paid</button>${h.expired
-        ? `<button class="btn ghost" data-act="dismiss-hold" data-id="${h.id}" data-label="${esc(h.label)}" ${disabled}>Dismiss</button>` : ""}</span></div>`;
+      <button class="btn" data-act="hold-paid" data-id="${h.id}" ${disabled}>I've paid</button>
+      <button class="btn ghost" data-act="dismiss-hold" data-id="${h.id}" data-question="${esc(h.dismiss)}" ${disabled}>Dismiss</button></span></div>`;
   return `${gone}<div class="card"><h2>Waiting for payment</h2><p class="sub">Held in your Camden Active basket. Pay on Camden's page, then press "I've paid"; the system never pays.</p>
     <div class="rows">${lines.map(row).join("")}</div></div>`;
 }
@@ -827,7 +827,7 @@ document.addEventListener("click", e => {
   if (act === "close-change") { S.change = null; return render(); }
   if (act === "retry-sync") return retrySync();
   if (act === "hold-paid") return holdPaid(Number(target.dataset.id));
-  if (act === "dismiss-hold") return dismissHold(Number(target.dataset.id), target.dataset.label);
+  if (act === "dismiss-hold") return dismissHold(Number(target.dataset.id), target.dataset.question);
   if (act === "book") return bookCourts(target.dataset.date, Number(target.dataset.hour));
   if (act === "call-off") return callOff(target.dataset.ids.split(",").map(Number), target.dataset.label);
   if (S.menu && !e.target.closest(".menu-pop")) { S.menu = false; render(); }

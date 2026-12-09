@@ -205,8 +205,10 @@ export function paidNote(made) {
   return made === 1 ? "Booked. Choose its players below." : `Booked ${made} courts. Choose their players below.`;
 }
 
-// The owner's open holds (open_holds) as lines: {id, label, pay_url, status, expired}.
+// The owner's open holds (open_holds) as lines: {id, label, pay_url, status, expired, dismiss}.
 // A hold past its expiry stays until its hour starts, since the owner may have paid in time.
+// `dismiss` is what Dismiss asks first. Before the link lapses, Camden keeps the court
+// whatever the site does, and the system won't notice a payment after dismissing.
 export function holdLines(holds) {
   return holds.map(h => {
     const first = h.slots[0];
@@ -215,6 +217,10 @@ export function holdLines(holds) {
     const amount = h.amount == null ? "" : `£${Number(h.amount).toFixed(2)}`;
     const status = h.expired ? (when ? `The payment link lapsed at ${when}` : "The payment link has lapsed")
       : [amount, when && `pay by ${when}`].filter(Boolean).join(" · ");
-    return { id: h.id, label: `${dayLabel(first.date)} ${hh(first.hour)} · ${where}`, pay_url: h.pay_url, status, expired: h.expired };
+    const label = `${dayLabel(first.date)} ${hh(first.hour)} · ${where}`;
+    const dismiss = h.expired ? `Dismiss the hold on ${label}? Only do this if you didn't pay.`
+      : `Dismiss the hold on ${label}? It leaves this list. Camden Active keeps the court until ${
+        h.expires_at ? h.expires_at.slice(11, 16) : "its link lapses"}, and paying its link after this won't be recorded.`;
+    return { id: h.id, label, pay_url: h.pay_url, status, expired: h.expired, dismiss };
   });
 }

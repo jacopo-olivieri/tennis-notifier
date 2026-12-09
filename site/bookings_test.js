@@ -305,10 +305,18 @@ Deno.test("an open hold shows its courts, when to pay by and its link; a lapsed 
   assertEquals(holdLines([hold]), [{
     id: 7, label: "Thu 15 Oct 15:00 · Court 1", pay_url: hold.pay_url,
     status: "£14.30 · pay by 09:30 on Wed 14 Oct", expired: false,
+    dismiss: "Dismiss the hold on Thu 15 Oct 15:00 · Court 1? It leaves this list. Camden Active keeps the court until 09:30, and paying its link after this won't be recorded.",
   }]);
   assertEquals(holdLines([{ ...hold, expired: true, amount: null }])[0].status, "The payment link lapsed at 09:30 on Wed 14 Oct");
   assertEquals(holdLines([{ ...hold, expires_at: null }])[0].status, "£14.30");
   assertEquals(holdLines([{ ...hold, expires_at: null, expired: true }])[0].status, "The payment link has lapsed");
+});
+
+Deno.test("Dismiss warns about an unlapsed hold's link, and asks only about paying for a lapsed one", () => {
+  const hold = { id: 7, pay_url: "", amount: null, expires_at: null, expired: false, slots: [{ court: 2, date: "2026-10-15", hour: 15 }] };
+  assertEquals(holdLines([hold])[0].dismiss,
+    "Dismiss the hold on Thu 15 Oct 15:00 · Court 2? It leaves this list. Camden Active keeps the court until its link lapses, and paying its link after this won't be recorded.");
+  assertEquals(holdLines([{ ...hold, expired: true }])[0].dismiss, "Dismiss the hold on Thu 15 Oct 15:00 · Court 2? Only do this if you didn't pay.");
 });
 
 Deno.test("I've paid says what it booked, and that a second press booked nothing more", () => {
