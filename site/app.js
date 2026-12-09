@@ -323,10 +323,12 @@ async function callOff(ids, label) {
 }
 
 // Book on the courts ticked at a free hour: the server logs in to Camden Active, puts
-// them in one basket and proceeds to payment, which takes up to a minute. Then this tab
-// goes to Camden's payment page, where the owner pays once for all of them; the same
-// link comes by Telegram. If a ticked court had gone, the owner is told on the Bookings
-// tab before paying, with the link, rather than sent straight there. A run that stopped,
+// them in one basket and proceeds to payment, which takes up to a minute. Then the owner
+// lands on the Bookings tab, where the hold waits with its link to Camden's payment page,
+// opened in a new tab so this one stays put; they pay once for all of them, and the same
+// link comes by Telegram. The site doesn't open that page itself: a browser blocks a new
+// tab that isn't the direct result of a click. If a ticked court had gone, the owner is
+// told so above the hold, with the link. A run that stopped,
 // or a court that can't be held, is a 409 with the server's words.
 async function bookCourts(date, hour) {
   if (S.busy) return;
@@ -341,8 +343,7 @@ async function bookCourts(date, hour) {
   delete S.ticked[key];
   const warning = goneWarning(body.slots, res.body.missing);
   if (warning) return show("member", { state: res.body.state, tab: "bookings", gone: { text: warning, pay_url: res.body.pay_url } });
-  show("member", { state: res.body.state, note: "Going to Camden Active's payment page…" });
-  location.assign(res.body.pay_url);
+  show("member", { state: res.body.state, tab: "bookings", note: "Held. Pay on Camden Active, then press I've paid." });
 }
 
 // The owner's courts to tick at an hour: free in the latest check, not booked or held.
@@ -538,11 +539,11 @@ function bookingsCard() {
 function holdsCard() {
   const lines = holdLines(S.state.holds ?? []);
   const gone = S.gone ? `<div class="banner" role="alert"><b>Before you pay.</b> ${esc(S.gone.text)}
-    <a href="${esc(S.gone.pay_url)}">Pay on Camden Active ↗</a></div>` : "";
+    <a href="${esc(S.gone.pay_url)}" target="_blank" rel="noopener">Pay on Camden Active ↗</a></div>` : "";
   if (!lines.length) return gone;
   const disabled = S.busy ? "disabled" : "";
   const row = h => `<div class="booking"><b>${esc(h.label)}</b><span class="muted">${esc(h.status)}</span>
-    <span class="row-r"><a class="btn ${h.expired ? "ghost" : "primary"}" href="${esc(h.pay_url)}">Pay on Camden Active ↗</a>
+    <span class="row-r"><a class="btn ${h.expired ? "ghost" : "primary"}" href="${esc(h.pay_url)}" target="_blank" rel="noopener">Pay on Camden Active ↗</a>
       <button class="btn" data-act="hold-paid" data-id="${h.id}" ${disabled}>I've paid</button>${h.expired
         ? `<button class="btn ghost" data-act="dismiss-hold" data-id="${h.id}" data-label="${esc(h.label)}" ${disabled}>Dismiss</button>` : ""}</span></div>`;
   return `${gone}<div class="card"><h2>Waiting for payment</h2><p class="sub">Held in your Camden Active basket. Pay on Camden's page, then press "I've paid"; the system never pays.</p>
