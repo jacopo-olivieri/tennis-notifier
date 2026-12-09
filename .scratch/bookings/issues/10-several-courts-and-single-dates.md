@@ -4,7 +4,7 @@
 
 **Blocked by:** 08
 
-**Status:** deployed; the live run waits on the first real booking (ticket 11)
+**Status:** deployed; first live run done in ticket 11
 
 - [x] The owner can tick several free courts at one hour and press a single Book button; one court still works as before
 - [x] The run adds each ticked court to the same basket, about 2 seconds apart, and proceeds to one payment for the total
